@@ -15,7 +15,7 @@ A notebook for curious brewers. Keep a shelf of coffee bags, work out the dose f
 python3 -m http.server 8790
 ```
 
-Open http://localhost:8790/. It is plain HTML, CSS and JavaScript with no build step. The app is served from `/bloom/` on GitHub Pages, and every path is relative so it also runs from the root.
+Open http://localhost:8790/. It is plain HTML, CSS and JavaScript with no build step. The app is served from `/Bloom/` on GitHub Pages (https://robertwalterj.github.io/Bloom/), and every path is relative so it also runs from the root.
 
 ## Your data
 

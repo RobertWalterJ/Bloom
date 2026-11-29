@@ -1,10 +1,10 @@
 {
-  "id": "/bloom/",
+  "id": "/Bloom/",
   "name": "Bloom: coffee notebook",
   "short_name": "Bloom",
   "description": "A notebook for curious brewers. Your data stays on this device.",
-  "start_url": "/bloom/",
-  "scope": "/bloom/",
+  "start_url": "./",
+  "scope": "./",
   "display": "standalone",
   "orientation": "portrait",
   "background_color": "#F5F1EA",
@@ -17,7 +17,7 @@
     { "src": "icons/favicon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }
   ],
   "shortcuts": [
-    { "name": "New brew", "short_name": "Brew", "url": "/bloom/#/", "icons": [{ "src": "icons/icon-192.png", "sizes": "192x192" }] },
-    { "name": "Add bag", "short_name": "Add bag", "url": "/bloom/#/add", "icons": [{ "src": "icons/icon-192.png", "sizes": "192x192" }] }
+    { "name": "New brew", "short_name": "Brew", "url": "./#/", "icons": [{ "src": "icons/icon-192.png", "sizes": "192x192" }] },
+    { "name": "Add bag", "short_name": "Add bag", "url": "./#/add", "icons": [{ "src": "icons/icon-192.png", "sizes": "192x192" }] }
   ]
 }

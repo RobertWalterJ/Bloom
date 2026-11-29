@@ -33,7 +33,12 @@ Pushing to `main` with any change under `worker/` runs `.github/workflows/sync-w
 
 Open the finished workflow run and read the summary at the bottom. It shows the address, which looks like `https://bloom-sync.<your-subdomain>.workers.dev`. It is also listed under Workers & Pages in Cloudflare. Visit `<url>/health`. You should see `{"ok":true,"claimed":false,...}`.
 
-Then, in Bloom, enter the URL and connect from your first device. That device claims the server and is shown the sync key once. Save it somewhere safe, and use it to link other devices.
+## Connecting the app
+
+1. On your first device, open Bloom, then Settings, then the SYNC section. Paste the worker URL and tap Connect. That device claims the server and uploads everything. The key is stored on the device and never shown as text.
+2. On each other device, open Settings on the first device, tap Link another device, and scan the QR code with the other device's camera (or tap Copy link and send it to yourself). Open the link in Bloom and confirm. The link carries the key in the part after the `#`, which browsers never send to a server. Treat the QR code like a password.
+3. Sync runs by itself when Bloom opens, when you come back online, a few seconds after each change, and when you tap Sync now. Offline, Bloom works as before and catches up later.
+4. Disconnect this device keeps everything on the device. Settings sync between devices, except the theme. Sample data never syncs. Erase everything only erases this device; the server keeps its copy until you delete it (see Resetting the claim).
 
 ## Resetting the claim
 

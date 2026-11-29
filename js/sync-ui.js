@@ -25,7 +25,7 @@
     if (!sy.isConnected()) {
       return html`<section class="sec" id="sync-sec"><div class="lbl">SYNC</div>
         <p class="small muted">Back up and sync your notebook through your own free Cloudflare server.</p>
-        <label class="field"><span>Server address</span><input type="text" id="sync-url" inputmode="url" autocapitalize="off" autocomplete="off" spellcheck="false" placeholder="https://bloom-sync.name.workers.dev"></label>
+        <label class="field"><span>Server address</span><input type="text" id="sync-url" inputmode="url" autocapitalize="off" autocomplete="off" spellcheck="false" placeholder="https://bloom-sync.wjster.workers.dev" value="https://bloom-sync.wjster.workers.dev"></label>
         <button class="btn primary block" data-act="sync-connect" id="sync-connect">Connect</button>
         <p class="small syncmsg" id="sync-msg" role="status"></p></section>`;
     }

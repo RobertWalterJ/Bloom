@@ -302,6 +302,40 @@
     const chipField = (key, label, list, ph) => html`<div class="field"><span>${label}</span><div class="chips" style="margin-bottom:8px" id="ch-${key}">${(d[key] || []).map(v => html`<button type="button" class="chip on" data-rm="${key}|${v}" aria-label="Remove ${v}">${v} ×</button>`)}</div><input type="text" list="dl-${key}" data-chip="${key}" placeholder="${ph}" autocomplete="off"><datalist id="dl-${key}">${list.map(v => html`<option value="${v}">`)}</datalist></div>`;
     const noteList = [...new Set([...kb.flavours.flatMap(f => f.notes), ...Object.keys(kb.noteAliases || {}).map(k => k[0].toUpperCase() + k.slice(1))])];
     const origin = () => kb.origins[d.country] || {};
+    /* single origin or blend. Blend components live in d.components; the single-origin fields are kept aside while editing a blend. */
+    const C = () => B.calc;
+    if (!Array.isArray(d.components)) d.components = [];
+    let mode = C().isBlend(d) ? 'blend' : 'single', snap = null;
+    const blank = () => ({ country: '', region: '', producer: '', station: '', process: '', varieties: [] });
+    const SINGLE_KEYS = ['country', 'region', 'producer', 'station', 'process', 'varieties', 'altitudeM'];
+    const regionsOf = c => ((kb.origins[c.country] || {}).subregions || []);
+    const compCard = (c, i) => html`<div class="ccard" data-ci="${i}"><div class="chd"><span class="lbl">COMPONENT ${i + 1}</span>${d.components.length > 2 ? html`<button type="button" class="tbtn" data-rmc="${i}" aria-label="Remove component ${i + 1}">Remove</button>` : ''}</div>
+        <div class="grid2"><label class="field"><span>Country</span><input type="text" list="dl-country" data-cf="${i}.country" value="${c.country || ''}" autocomplete="off"></label>
+          <label class="field"><span>Region</span><input type="text" list="dl-region-${i}" data-cf="${i}.region" value="${c.region || ''}" autocomplete="off"><datalist id="dl-region-${i}">${regionsOf(c).map(r => html`<option value="${r}">`)}</datalist></label></div>
+        <div class="grid2"><label class="field"><span>Process</span><select data-cf="${i}.process"><option value="">Not sure</option>${Object.keys(kb.processes).map(p => html`<option ${p === c.process ? raw('selected') : ''}>${p}</option>`)}${c.process && !kb.processes[c.process] ? html`<option selected>${c.process}</option>` : ''}</select></label>
+          <label class="field"><span>Share %, optional</span><input type="number" inputmode="numeric" min="0" max="100" data-cf="${i}.share" value="${c.share || ''}"></label></div>
+        <details class="disc sm"><summary><span class="lbl">PRODUCER, VARIETIES</span>${icon('down')}</summary><div class="grid2"><label class="field"><span>Producer</span><input type="text" data-cf="${i}.producer" value="${c.producer || ''}"></label><label class="field"><span>Farm or station</span><input type="text" data-cf="${i}.station" value="${c.station || ''}"></label></div>
+          <label class="field"><span>Varieties, comma separated</span><input type="text" data-cf="${i}.varieties" value="${(c.varieties || []).join(', ')}"></label></details></div>`;
+    const originBlock = () => (mode === 'blend'
+      ? html`<datalist id="dl-country">${Object.keys(kb.origins).map(c => html`<option value="${c}">`)}</datalist>${d.components.map(compCard)}${d.components.length < 5 ? html`<button type="button" class="btn sm" data-a="addc">${icon('plus')} Add component</button>` : ''}`
+      : html`<div class="grid2"><label class="field"><span>Country</span><input type="text" list="dl-country" data-f="country" value="${d.country || ''}"><datalist id="dl-country">${Object.keys(kb.origins).map(c => html`<option value="${c}">`)}</datalist></label>
+        <label class="field"><span>Region</span><input type="text" list="dl-region" data-f="region" value="${d.region || ''}"><datalist id="dl-region">${(origin().subregions || []).map(c => html`<option value="${c}">`)}</datalist></label></div>
+      <div class="grid2"><label class="field"><span>Producer</span><input type="text" data-f="producer" value="${d.producer || ''}"></label><label class="field"><span>Farm or washing station</span><input type="text" data-f="station" value="${d.station || ''}"></label></div>
+      ${chipField('varieties', 'Varieties', Object.keys(kb.varieties), 'Add a variety')}
+      <div class="grid2"><label class="field"><span>Process</span><select data-f="process"><option value="">Not sure</option>${Object.keys(kb.processes).map(p => html`<option ${p === d.process ? raw('selected') : ''}>${p}</option>`)}${d.process && !kb.processes[d.process] ? html`<option selected>${d.process}</option>` : ''}</select></label>
+        <label class="field"><span>Altitude (m)</span><input type="number" inputmode="numeric" data-f="altitudeM" value="${d.altitudeM || ''}"></label></div>`);
+    const setMode = m => {
+      if (m === mode) return;
+      if (m === 'blend') {
+        snap = {}; SINGLE_KEYS.forEach(k => { snap[k] = d[k]; });
+        if (d.components.length < 2) { const first = Object.assign(blank(), { country: d.country || '', region: d.region || '', producer: d.producer || '', station: d.station || '', process: d.process || '', varieties: (d.varieties || []).slice() }); d.components = [first, blank()]; }
+      } else {
+        const src = snap || d.components[0] || {}; SINGLE_KEYS.forEach(k => { if (src[k] !== undefined) d[k] = src[k]; });
+        if (!Array.isArray(d.varieties)) d.varieties = [];
+      }
+      mode = m; $$('[data-ok]', s.el).forEach(b => b.setAttribute('aria-pressed', String(b.dataset.ok === m))); redrawOrigin();
+    };
+    const redrawOrigin = () => set($('#origin-block', s.el), originBlock());
     const sgBody = () => {
       const k = kind(), sg = d.shopGrind || {};
       if (k === 'numeric') return html`<div class="grid2"><label class="field"><span>Setting</span><input type="number" inputmode="decimal" data-sg="value" value="${sg.value == null ? '' : sg.value}"></label><label class="field"><span>Grinder</span><select data-sg="grinder">${grinders.map(g => html`<option ${g.name === (sg.grinder || 'Café grinder') ? raw('selected') : ''}>${g.name}</option>`)}</select></label></div>`;
@@ -316,12 +350,8 @@
       <div class="field"><span>Roaster</span><input type="text" list="dl-roasters" data-f="roaster" value="${d.roaster || ''}" autocomplete="off"><datalist id="dl-roasters">${S.settings.roasters.map(r => html`<option value="${r.name}">`)}</datalist>
         <div class="chips scroll" style="margin-top:8px" aria-label="Your roasters">${S.settings.roasters.map(r => html`<button type="button" class="chip" data-roaster="${r.name}" title="${r.city}">${r.name}</button>`)}</div></div>
       <label class="field"><span>Coffee name</span><input type="text" data-f="name" value="${d.name || ''}" placeholder="Ethiopia Guji (washed)"></label>
-      <div class="grid2"><label class="field"><span>Country</span><input type="text" list="dl-country" data-f="country" value="${d.country || ''}"><datalist id="dl-country">${Object.keys(kb.origins).map(c => html`<option value="${c}">`)}</datalist></label>
-        <label class="field"><span>Region</span><input type="text" list="dl-region" data-f="region" value="${d.region || ''}"><datalist id="dl-region">${(origin().subregions || []).map(c => html`<option value="${c}">`)}</datalist></label></div>
-      <div class="grid2"><label class="field"><span>Producer</span><input type="text" data-f="producer" value="${d.producer || ''}"></label><label class="field"><span>Farm or washing station</span><input type="text" data-f="station" value="${d.station || ''}"></label></div>
-      ${chipField('varieties', 'Varieties', Object.keys(kb.varieties), 'Add a variety')}
-      <div class="grid2"><label class="field"><span>Process</span><select data-f="process"><option value="">Not sure</option>${Object.keys(kb.processes).map(p => html`<option ${p === d.process ? raw('selected') : ''}>${p}</option>`)}${d.process && !kb.processes[d.process] ? html`<option selected>${d.process}</option>` : ''}</select></label>
-        <label class="field"><span>Altitude (m)</span><input type="number" inputmode="numeric" data-f="altitudeM" value="${d.altitudeM || ''}"></label></div>
+      <div class="field"><span>Origin</span><div class="seg ok" role="group" aria-label="Single origin or blend">${[['single', 'Single origin'], ['blend', 'Blend']].map(([k, l]) => html`<button type="button" data-ok="${k}" aria-pressed="${String(mode === k)}">${l}</button>`)}</div></div>
+      <div id="origin-block">${originBlock()}</div>
       <div class="grid2"><label class="field"><span>Roast level</span><select data-f="roastLevel"><option value="">Not sure</option>${Object.entries(kb.roastLevels).map(([k, v]) => html`<option value="${k}" ${k === d.roastLevel ? raw('selected') : ''}>${v.label}</option>`)}</select></label>
         <label class="field"><span>Roast date</span><input type="date" data-f="roastDate" value="${d.roastDate || ''}"></label></div>
       <label class="field"><span>Opened</span><input type="date" data-f="openedDate" value="${d.openedDate || ''}"></label>
@@ -341,6 +371,9 @@
 
     s.el.addEventListener('click', async e => {
       const t = e.target.closest('button'); if (!t) return;
+      if (t.dataset.ok) { setMode(t.dataset.ok); return; }
+      if (t.dataset.rmc) { d.components.splice(+t.dataset.rmc, 1); redrawOrigin(); return; }
+      if (t.dataset.a === 'addc') { if (d.components.length < 5) { d.components.push(blank()); redrawOrigin(); } return; }
       if (t.dataset.a === 'cam') $('#f-cam', s.el).click(); else if (t.dataset.a === 'gal') $('#f-gal', s.el).click();
       else if (t.dataset.roaster) { d.roaster = t.dataset.roaster; $('[data-f=roaster]', s.el).value = d.roaster; }
       else if (t.dataset.rm) { const [k, v] = t.dataset.rm.split('|'); d[k] = d[k].filter(x => x !== v); drawChips(k); }
@@ -352,6 +385,16 @@
         $$('[data-sgk]', s.el).forEach(b => b.setAttribute('aria-pressed', b === t)); set($('#sg', s.el), sgBody());
       } else if (t.dataset.a === 'save') {
         if (!(d.name || '').trim()) { toast('Give the coffee a name first.'); return; }
+        if (mode === 'blend') {
+          const cs = d.components.map(c => ({ country: (c.country || '').trim(), region: (c.region || '').trim(), producer: (c.producer || '').trim(), station: (c.station || '').trim(), process: c.process || '', varieties: (c.varieties || []).slice(), share: num(c.share) > 0 ? num(c.share) : null }));
+          if (cs.length < 2 || cs.some(c => !c.country)) { toast('A blend needs a country for each component.'); return; }
+          cs.forEach(c => { if (c.share == null) delete c.share; });
+          const uniq = a => [...new Set(a.filter(Boolean))], procs = uniq(cs.map(c => c.process));
+          d.blend = true; d.components = cs;
+          d.country = uniq(cs.map(c => c.country)).join(' + '); d.region = uniq(cs.map(c => c.region)).join(' + ');
+          d.process = procs.length === 1 && cs.every(c => c.process) ? procs[0] : ''; d.varieties = uniq(cs.flatMap(c => c.varieties));
+          d.producer = ''; d.station = ''; d.altitudeM = null;
+        } else { delete d.blend; delete d.components; }
         ['altitudeM', 'weightG', 'price'].forEach(k => { d[k] = num(d[k]); });
         if (d.shopGrind && d.shopGrind.kind === 'numeric') d.shopGrind.value = num(d.shopGrind.value);
         d.updatedAt = Date.now(); d.roaster = (d.roaster || '').trim();
@@ -366,12 +409,14 @@
         for (const f of t.files) { try { const rec = await B.db.makePhoto(f, d.id); const url = URL.createObjectURL(rec.dither); s.scope.urls.push(url); pending.push({ rec, url }); } catch (err) { toast('That photo could not be read.'); } }
         t.value = ''; thumbs();
       } else if (t.dataset.chip) { t.value.split(',').forEach(v => addChip(t.dataset.chip, v)); t.value = ''; }
+      else if (t.dataset.cf && /\.country$/.test(t.dataset.cf)) { const i = +t.dataset.cf.split('.')[0]; set($('#dl-region-' + i, s.el), html`${regionsOf(d.components[i]).map(r => html`<option value="${r}">`)}`); }
       else if (t.dataset.f === 'country') { set($('#dl-region', s.el), html`${(origin().subregions || []).map(c => html`<option value="${c}">`)}`); }
     });
     s.el.addEventListener('keydown', e => { if (e.target.dataset.chip && (e.key === 'Enter' || e.key === ',')) { e.preventDefault(); e.target.value.split(',').forEach(v => addChip(e.target.dataset.chip, v)); e.target.value = ''; } });
     s.el.addEventListener('input', e => {
       const t = e.target;
       if (t.dataset.f) d[t.dataset.f] = t.value;
+      else if (t.dataset.cf) { const [i, k] = t.dataset.cf.split('.'), c = d.components[+i]; if (c) c[k] = k === 'varieties' ? t.value.split(',').map(x => x.trim()).filter(Boolean) : t.value; }
       else if (t.dataset.sg) { d.shopGrind[t.dataset.sg] = t.value; }
     });
   }

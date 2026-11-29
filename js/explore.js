@@ -21,8 +21,14 @@
     return lo === hi ? 'Best around ' + lo : 'Best between ' + lo + ' and ' + hi;
   }
   function insights() {
-    const S = A().state, c = I().ctx(S.beans, S.brews), V = A().ui.insights;
-    if (c.brews.length < I().MIN_N) { const need = I().MIN_N - c.brews.length; return html`<h1 class="title">Insights</h1><div class="empty">${U.mug()}<p>${need} more ${need === 1 ? 'cup' : 'cups'} to see your patterns.</p>${U.dotRow(I().MIN_N, i => (i < c.brews.length ? 'on' : 'off'), c.brews.length + ' of ' + I().MIN_N + ' cups logged', { r: 3.8, cls: 'unlock mid' })}<div class="stack"><a class="btn primary" href="#/">Brew something</a><button class="btn" data-act="load-sample">Try sample data</button></div></div>`; }
+    const S = A().state, V = A().ui.insights;
+    /* scope: pour over unless he picks another; the chip only exists when other methods have cups */
+    const withCups = Object.keys(KB().methods).filter(m => S.brews.some(b => b.method === m)), others = withCups.filter(m => m !== 'pourover');
+    let scope = V.scope === 'all' || withCups.includes(V.scope) ? V.scope : 'pourover';
+    if (!withCups.includes('pourover') && scope === 'pourover') scope = 'all';
+    if (!others.length && scope !== 'all') scope = withCups.includes('pourover') ? 'pourover' : 'all';
+    const scopeLabel = scope === 'all' ? 'All methods' : KB().methods[scope].label, c = I().ctx(S.beans, scope === 'all' ? S.brews : S.brews.filter(b => b.method === scope));
+    if (S.brews.length < I().MIN_N) { const need = I().MIN_N - S.brews.length; return html`<h1 class="title">Insights</h1><div class="empty">${U.mug()}<p>${need} more ${need === 1 ? 'cup' : 'cups'} to see your patterns.</p>${U.dotRow(I().MIN_N, i => (i < S.brews.length ? 'on' : 'off'), S.brews.length + ' of ' + I().MIN_N + ' cups logged', { r: 3.8, cls: 'unlock mid' })}<div class="stack"><a class="btn primary" href="#/">Brew something</a><button class="btn" data-act="load-sample">Try sample data</button></div></div>`; }
     const ov = I().overview(c), fav = I().favourites(c), notes = I().topNotes(c);
     const lb = I().leaders[V.board](c);
     const methods = Object.keys(KB().methods).filter(m => c.rated.some(b => b.method === m));
@@ -46,38 +52,40 @@
     const hero = html`<section class="ihero"><div class="rings">${U.ring({ value: ov.avg ? ov.avg / 5 : 0, text: ov.avg ? r1(ov.avg) : '-', label: 'Avg cup', red: true, aria: 'Average cup ' + (ov.avg ? r1(ov.avg) + ' out of 5' : 'not rated yet') })}${U.ring({ value: acc.overall ? acc.overall.pct / 100 : 0, text: acc.overall ? String(acc.overall.pct) : '-', unit: acc.overall ? '%' : '', label: 'Notes found' })}${U.ring({ value: dialled != null ? dialled / 100 : 0, text: dialled != null ? String(dialled) : '-', unit: dialled != null ? '%' : '', label: 'Dialled in', aria: 'Dialled in: ' + (dialled != null ? dialled + ' per cent of your last ' + last10.length + ' cups scored 4 or above' : 'no cups yet') })}</div>
       <p class="isum">${summary}</p>${ov.streak > 1 ? html`<p class="lbl center">${ov.streak} DAYS IN A ROW</p>` : ''}</section>`;
 
-    const contrib = html`${methods.length ? html`<div class="seg" role="group" aria-label="Method">${methods.map(m => html`<button data-act="ins-method" data-v="${m}" aria-pressed="${pr(m === method)}"><span>${KB().methods[m].label}</span></button>`)}</div>
+    const needs = [], spotNeed = spots.filter(sp => sp.need).map(sp => sp.need);
+    const contrib = html`${methods.length ? html`${methods.length > 1 ? html`<div class="seg" role="group" aria-label="Method">${methods.map(m => html`<button data-act="ins-method" data-v="${m}" aria-pressed="${pr(m === method)}"><span>${KB().methods[m].label}</span></button>`)}</div>` : ''}
       ${grinders.length > 1 ? html`<div class="chips top"><button class="chip" aria-pressed="${pr(!grinder)}" data-act="ins-grinder" data-v="">Grind index</button>${grinders.map(g => html`<button class="chip" aria-pressed="${pr(g === grinder)}" data-act="ins-grinder" data-v="${g}">${g}</button>`)}</div>` : ''}
-      <div class="contribs">${spots.map(sp => {
+      <div class="contribs">${spots.filter(sp => !sp.need).map(sp => {
         const open = V.open === sp.id && !sp.need, lastPt = sp.points.slice().sort((a, b) => ((c.brews.find(x => x.id === b.id) || {}).at || 0) - ((c.brews.find(x => x.id === a.id) || {}).at || 0))[0];
         const label = sp.id === 'grind' ? 'Grind' : sp.id === 'ratio' ? 'Ratio' : sp.id === 'bloom' ? 'Bloom' : sp.id === 'time' ? 'Total time' : 'Temperature';
-        if (sp.need) return html`<div class="crow"><div class="chead"><span class="lbl">${label}</span></div>${locked(sp.need)}</div>`;
         return html`<div class="crow"><button class="chead btnrow" data-act="ins-open" data-v="${sp.id}" aria-expanded="${pr(open)}"><span class="lbl">${label}</span><span class="ctake">${bestBetween(sp, grinder)}</span><span class="chv">${icon('down')}</span></button>
           ${U.rangeTrack({ values: sp.points.map(p => p.x), band: sp.band, last: lastPt ? lastPt.x : null, fmt: sp.fmt, title: label + ' range', desc: bestBetween(sp, grinder) + '. Each small dot is a cup; the red dot is your latest.' })}
           ${open ? html`<div class="cexp">${U.dotPlot({ points: sp.points, band: sp.band, fmt: sp.fmt, title: label + ' against rating', desc: 'Each dot is one cup. The shaded band is where your top-rated cups landed. ' + (sp.takeaway || '') })}<p class="takeaway">${sp.takeaway}</p></div>` : ''}</div>`;
       })}</div>
-      ${spots.some(s => s.n >= 3 && s.n < 6) ? html`<p class="small muted">Samples are small, so treat these as hints.</p>` : ''}` : locked(1)}`;
+      ${spots.some(s => s.n >= 3 && s.n < 6) ? html`<p class="small muted">Samples are small, so treat these as hints.</p>` : ''}` : ''}`;
+    const hasSpots = methods.length && spots.some(sp => !sp.need);
 
     const favBody = fav.length ? html`<a class="favtile inv" href="#/bean/${fav[0].key}"><span class="lbl">NO. 1 · ${fav[0].bean.roaster || ''}</span><span class="fname">${fav[0].bean.name}</span><span class="fscore"><span class="doto">${r1(fav[0].mean)}</span><span class="lbl">AVG OVER ${fav[0].n} ${fav[0].n === 1 ? 'CUP' : 'CUPS'}</span></span></a>
       <div class="ranks">${fav.slice(1, 5).map((f, i) => html`<a class="rank" href="#/bean/${f.key}"><span class="rn">${i + 2}</span><span class="rt"><b>${f.bean.name}</b><span class="lbl">${f.bean.roaster || ''}</span></span>${U.scoreSegs(f.score, 5, r1(f.score) + ' out of 5')}<span class="data">${r1(f.score)}</span></a>`)}</div>
-      <p class="small muted">Scores lean toward your overall average until a bag has a few cups, so one lucky cup does not win.</p>` : locked(1);
+      <p class="small muted">Scores lean toward your overall average until a bag has a few cups, so one lucky cup does not win.</p>` : '';
 
     const top = notes.notes.slice(0, 8);
     const notesBody = notes.notes.length ? html`<p class="takeaway">${notes.notes[0].note} is the note you find most${notes.families[0] ? ', and ' + notes.families[0].family.toLowerCase() + ' is your biggest family' : ''}.</p>
       ${U.dotColumns({ cols: top.map(n => ({ n: n.count, label: n.note, pat: U.famPat(n.family) })), title: 'Your tasting notes', desc: 'Notes you taste most: ' + top.map(n => n.note + ' ' + n.count).join(', ') })}
       ${U.segBar(notes.families.map(f => ({ w: f.weight, pat: U.famPat(f.family), label: f.family, pct: Math.round(100 * f.weight / totalFam) })))}
-      <div class="legend-g">${notes.families.map(f => html`<span class="lg"><i class="${U.pat(U.famPat(f.family))}"></i>${f.family} <span class="data">${Math.round(100 * f.weight / totalFam)}%</span></span>`)}</div>` : locked(1);
+      <div class="legend-g">${notes.families.map(f => html`<span class="lg"><i class="${U.pat(U.famPat(f.family))}"></i>${f.family} <span class="data">${Math.round(100 * f.weight / totalFam)}%</span></span>`)}</div>` : '';
 
     const boards = html`<div class="seg five" role="tablist" aria-label="Leaderboard">${[['origins', 'Origins'], ['processes', 'Processes'], ['roasters', 'Roasters'], ['varieties', 'Varieties'], ['roast', 'Roast']].map(([k, l]) => html`<button role="tab" aria-selected="${pr(V.board === k)}" aria-pressed="${pr(V.board === k)}" data-act="ins-board" data-v="${k}"><span>${l}</span></button>`)}</div>
-      ${lb.length ? html`<div class="lrows">${lb.slice(0, 6).map((x, i) => html`<div class="lrow2"><span class="rn">${i + 1}</span><span class="lt"><b>${x.key}</b><span class="lbl">${x.n} ${x.n === 1 ? 'CUP' : 'CUPS'}</span></span>${U.scoreSegs(x.score, 5, r1(x.score) + ' out of 5')}<span class="data">${r1(x.score)}</span></div>`)}</div>` : html`<p class="muted">Nothing to rank yet.</p>`}
+      ${lb.length ? html`<div class="lrows">${lb.slice(0, 6).map((x, i) => html`<div class="lrow2"><span class="rn">${i + 1}</span><span class="lt"><b>${x.key}</b><span class="lbl">${x.n} ${x.n === 1 ? 'CUP' : 'CUPS'}${x.blend ? ' · INCL. BLENDS' : ''}</span></span>${U.scoreSegs(x.score, 5, r1(x.score) + ' out of 5')}<span class="data">${r1(x.score)}</span></div>`)}</div>` : html`<p class="muted">Nothing to rank yet.</p>`}
+      ${lb.some(x => x.blend) && ['origins', 'processes', 'varieties'].includes(V.board) ? html`<p class="small muted">Incl. blends: a blend cup counts toward each component by its share.</p>` : ''}
       ${untried.length ? html`<p class="small muted">Not brewed yet: ${I().list(untried.map(r => r.name))}.</p>` : ''}`;
 
-    const freshBody = fresh.need ? locked(fresh.need) : html`<p class="takeaway">${fresh.takeaway}</p>${U.dotPlot({ points: fresh.points, trend: bins(fresh.points), win: [7, 30], fmt: v => Math.round(v) + ' d', xmin: 0, title: 'Days off roast against rating', desc: fresh.takeaway + ' The shaded band marks the 7 to 30 day window.' })}<p class="small muted">Shaded band: the 7 to 30 day window.</p>`;
+    const freshBody = fresh.need ? '' : html`<p class="takeaway">${fresh.takeaway}</p>${U.dotPlot({ points: fresh.points, trend: bins(fresh.points), win: [7, 30], fmt: v => Math.round(v) + ' d', xmin: 0, title: 'Days off roast against rating', desc: fresh.takeaway + ' The shaded band marks the 7 to 30 day window.' })}<p class="small muted">Shaded band: the 7 to 30 day window.</p>`;
     const toss = I().tossLine(c);
 
-    const wrong = issues.length ? html`<div class="wrows">${issues.slice(0, 6).map(x => html`<div class="wrow"><span class="wt"><b>${x.label}</b>${x.note ? html`<span class="lbl">${x.note.replace(/^Often with /, 'Often with: ')}</span>` : ''}</span>${U.dotRow(10, i => (i < Math.min(10, x.count) ? 'on' : 'off'), x.count + ' cups', { r: 3.4, cls: 'cnt' })}<span class="data">${x.count}</span></div>`)}</div>` : html`<p class="muted">No problems flagged yet. Nicely done.</p>`;
+    const wrong = issues.length ? html`<div class="wrows">${issues.slice(0, 6).map(x => html`<div class="wrow"><span class="wt"><b>${x.label}</b>${x.note ? html`<span class="lbl">${x.note.replace(/^Often with /, 'Often with: ')}</span>` : ''}</span>${U.dotRow(10, i => (i < Math.min(10, x.count) ? 'on' : 'off'), x.count + ' cups', { r: 3.4, cls: 'cnt' })}<span class="data">${x.count}</span></div>`)}</div>` : '';
 
-    const palBody = pal.need ? locked(pal.need) : html`<div class="prows">${pal.values.map(v => html`<div class="prow"><span class="lbl">${v.key}</span><span class="pseg" role="img" aria-label="${v.key} ${r1(v.value)} out of 5">${[1, 2, 3, 4, 5].map(i => html`<i class="${Math.round(v.value) >= i ? 'on' : ''}"></i>`)}</span><span class="data">${r1(v.value)}</span></div>`)}</div><p class="small muted">Averages across your ${pal.n} favourite cups.</p>`;
+    const palBody = pal.need ? '' : html`<div class="prows">${pal.values.map(v => html`<div class="prow"><span class="lbl">${v.key}</span><span class="pseg" role="img" aria-label="${v.key} ${r1(v.value)} out of 5">${[1, 2, 3, 4, 5].map(i => html`<i class="${Math.round(v.value) >= i ? 'on' : ''}"></i>`)}</span><span class="data">${r1(v.value)}</span></div>`)}</div><p class="small muted">Averages across your ${pal.n} favourite cups.</p>`;
 
     const nextBody = html`${disc.length ? html`<div class="snap">${disc.map(x => { const o = KB().origins[x.name], first = (o && o.profile && o.profile[0]) || (KB().processes[x.name] && KB().processes[x.name].notes && KB().processes[x.name].notes[0]);
       return html`<article class="ncard"><div class="npat ${U.pat(first ? U.notePat(first) : 8)}" aria-hidden="true"></div><span class="lbl">${x.type}</span><h3>${x.name}</h3><p>${x.reason}</p><p class="ask"><span class="lbl">ASK FOR</span> ${x.ask.replace(/^Ask for /, '')}</p>${o ? html`<a class="tbtn" href="#/learn/o/${encodeURIComponent(x.name)}">Read more</a>` : x.type === 'process' ? html`<a class="tbtn" href="#/learn/p/${encodeURIComponent(x.name)}">Read more</a>` : ''}</article>`; })}</div>` : html`<p class="muted">You have tried everything we know of. Impressive.</p>`}
@@ -85,25 +93,39 @@
 
     const accBody = acc.overall ? html`<p class="takeaway">You find about ${acc.overall.pct}% of the notes roasters list.</p>
       <div class="lrows">${acc.byMethod.map(x => html`<div class="lrow2 nr"><span class="lt"><b>${KB().methods[x.key] ? KB().methods[x.key].label : x.key}</b><span class="lbl">${x.n} JUDGED</span></span>${U.scoreSegs(x.pct, 100, x.pct + '%')}<span class="data">${x.pct}%</span></div>`)}${acc.byRoaster.map(x => html`<div class="lrow2 nr"><span class="lt"><b>${x.key}</b><span class="lbl">${x.n} JUDGED</span></span>${U.scoreSegs(x.pct, 100, x.pct + '%')}<span class="data">${x.pct}%</span></div>`)}</div>
-      ${acc.sentences.map(t => html`<p class="small">${t}</p>`)}` : html`<p class="muted">Mark bag notes as found, faint or missed when you rate a cup.</p>`;
+      ${acc.sentences.map(t => html`<p class="small">${t}</p>`)}` : '';
 
-    return html`<h1 class="title">Insights</h1>${hero}
-      <div class="cols">
-        ${isec('01', 'CONTRIBUTORS', contrib, 'span')}
-        ${isec('02', 'FAVOURITE COFFEE', favBody)}
-        ${isec('03', 'YOUR TASTING NOTES', notesBody)}
-        ${isec('04', 'LEADERBOARDS', boards)}
-        ${isec('05', 'FRESHNESS', toss.line ? html`${freshBody}<p class="takeaway">${toss.line}</p>` : freshBody)}
-        ${isec('06', 'WHAT GOES WRONG', wrong)}
-        ${isec('07', 'PALATE', palBody)}
-        ${isec('08', 'BAG VS CUP', accBody)}
-        ${isec('09', 'TRY NEXT', nextBody, 'span')}
-      </div>`;
+    /* YOUR BEST POUR OVER and THIS BAG lead; the rest follow, and sections without data are left out */
+    const best = I().bestRecipe(c, {}), cur = A().currentBean && A().currentBean(), mine = cur ? c.brews.filter(b => b.beanId === cur.id) : [], bagBest = cur && mine.length ? I().bestRecipe(c, { beanId: cur.id }) : null;
+    const cell = (k, v) => html`<div class="rc"><span class="lbl">${k}</span><b>${v}</b></div>`;
+    const recipe = r => html`<div class="recipe">${cell('RATIO', '1:' + r1(r.ratio))}${r.bloomS ? cell('BLOOM', Math.round(r.bloomS) + ' s') : ''}${r.totalS ? cell('TOTAL', C().fmtTime(r.totalS)) : ''}${r.tempC ? cell('TEMP', Math.round(r.tempC) + ' °C') : ''}</div>
+      ${r.doseG && r.waterG ? html`<p class="small muted">Typically ${r1(r.doseG)} g of coffee to ${Math.round(r.waterG)} g of water.</p>` : ''}${r.ask ? html`<p class="askc"><span class="lbl">ASK THE CAFÉ FOR</span><b>${r.ask.charAt(0).toUpperCase() + r.ask.slice(1)}</b></p>` : ''}`;
+    const bestBody = best ? html`<p class="takeaway">${best.n === 1 ? 'Your best cup scored ' : 'Your ' + best.n + ' best cups averaged '}${r1(best.avg)}. This is what they had in common.</p>${recipe(best)}` : '';
+    const bagBody = cur && mine.length ? html`<p class="takeaway"><a class="tl" href="#/bean/${cur.id}">${cur.name}</a>: ${mine.length} ${mine.length === 1 ? 'cup' : 'cups'}${I().mean(c.rated.filter(b => b.beanId === cur.id).map(b => b.rating)) ? ', averaging ' + r1(I().mean(c.rated.filter(b => b.beanId === cur.id).map(b => b.rating))) : ''}.</p>${bagBest ? html`<p class="small muted">Its best cup${bagBest.n > 1 ? 's' : ''}:</p>${recipe(bagBest)}` : html`<p class="small muted">Rate a cup of it to see its best recipe.</p>`}` : '';
+    const list = [
+      [scope === 'all' ? 'YOUR BEST CUPS' : 'YOUR BEST ' + scopeLabel.toUpperCase(), bestBody, 'span', true],
+      ['THIS BAG', bagBody, 'span', true],
+      ['CONTRIBUTORS', hasSpots ? contrib : '', 'span'], ['FAVOURITE COFFEE', favBody, ''], ['YOUR TASTING NOTES', notesBody, ''], ['LEADERBOARDS', c.rated.length ? boards : '', ''],
+      ['FRESHNESS', freshBody ? (toss.line ? html`${freshBody}<p class="takeaway">${toss.line}</p>` : freshBody) : '', ''], ['WHAT GOES WRONG', wrong, ''], ['PALATE', palBody, ''], ['BAG VS CUP', accBody, ''], ['TRY NEXT', nextBody, 'span']
+    ].filter(x => x[1]);
+    const sec = (x, k) => isec(String(k + 1).padStart(2, '0'), x[0], x[1], x[2]);
+    const lead = list.filter(x => x[3]), rest = list.filter(x => !x[3]);
+    if (!c.rated.length) needs.push(1);
+    if (spotNeed.length && !hasSpots) needs.push(Math.min(...spotNeed));
+    if (fresh.need) needs.push(fresh.need);
+    if (pal.need) needs.push(pal.need);
+    const need = needs.length ? Math.min(...needs) : 0;
+    return html`<h1 class="title">Insights</h1>
+      ${others.length ? html`<div class="scoperow"><button class="chip scopechip" data-act="ins-scope" aria-haspopup="dialog" aria-label="Showing ${scopeLabel}. Change">${scopeLabel.toUpperCase()}${icon('down')}</button></div>` : ''}
+      ${lead.length ? html`<div class="cols lead">${lead.map((x, k) => sec(x, k))}</div>` : ''}
+      ${hero}
+      <div class="cols">${rest.map((x, k) => sec(x, k + lead.length))}</div>
+      ${need > 0 ? html`<div class="unl">${locked(need)}</div>` : ''}`;
   }
 
   /* ---------- Learn ---------- */
   const row = (href, num, title, sub, meta) => html`<a class="lrow" href="${href}"><span class="ln">${num}</span><span class="lb"><b>${title}</b>${sub ? html`<span class="kick">${sub}</span>` : ''}</span>${meta ? html`<span class="data">${meta}</span>` : icon('chev')}</a>`;
-  const yours = (c, test) => { const s = I().statsFor(c, test); return s.bags ? html`<p class="yours"><span class="lbl">IN YOUR NOTEBOOK</span> ${s.bags} ${s.bags === 1 ? 'bag' : 'bags'}, ${s.cups} ${s.cups === 1 ? 'cup' : 'cups'}${s.mean ? ', averaging ' + r1(s.mean) + ' out of 5' : ''}.</p>` : html`<p class="yours muted">You have not logged one of these yet.</p>`; };
+  const yours = (c, test) => { const s = I().statsFor(c, test); return s.bags ? html`<p class="yours"><span class="lbl">IN YOUR NOTEBOOK</span> ${s.bags} ${s.bags === 1 ? 'bag' : 'bags'}, ${s.cups} ${s.cups === 1 ? 'cup' : 'cups'}${s.mean ? ', averaging ' + r1(s.mean) + ' out of 5' : ''}${s.blendBags ? ' (incl. ' + s.blendBags + (s.blendBags === 1 ? ' blend' : ' blends') + ')' : ''}.</p>` : html`<p class="yours muted">You have not logged one of these yet.</p>`; };
   const noteChips = list => html`<div class="chips">${list.map(n => html`<span class="chip f static"><i class="${U.pat(U.notePat(n))}"></i>${n}</span>`)}</div>`;
   const tsec = (label, title, body) => html`<section class="sec"><div class="lbl">${label}</div>${title ? html`<h3 class="h3">${title}</h3>` : ''}${body}</section>`;
 
@@ -121,7 +143,7 @@
   let card = null;
   /* the origin card: all of KB for one country, "In your notebook" stats, neighbours that spin the globe */
   function originBody(name) {
-    const kb = KB(), o = kb.origins[name], S = A().state, c = I().ctx(S.beans, S.brews), st = I().statsFor(c, b => b.country === name);
+    const kb = KB(), o = kb.origins[name], S = A().state, c = I().ctx(S.beans, S.brews), st = I().statsFor(c, b => I().hasOrigin(b, name));
     const nb = (o.neighbours || []).filter(n => kb.origins[n]);
     return html`<p class="lbl">${o.continent}${(o.subregions || []).length ? ' · ' + o.subregions.slice(0, 3).join(', ') : ''}</p>
       ${noteChips(o.profile || [])}
@@ -129,7 +151,7 @@
       <section class="sec tight"><div class="lbl">AT A GLANCE</div><div class="kvs"><div class="kv"><span class="lbl">Regions</span><span>${(o.subregions || []).join(', ')}</span></div><div class="kv"><span class="lbl">Altitude</span><span>${o.altitude}</span></div><div class="kv"><span class="lbl">Harvest</span><span>${o.harvest}</span></div><div class="kv"><span class="lbl">Processes</span><span>${(o.processes || []).join(', ')}</span></div><div class="kv"><span class="lbl">Varieties</span><span>${(o.varieties || []).join(', ')}</span></div></div></section>
       ${o.lookFor ? tsec('WHAT TO LOOK FOR', '', html`<p class="prose-p">${o.lookFor}</p>`) : ''}${o.brewTip ? tsec('BREWING TIP', '', html`<p class="prose-p">${o.brewTip}</p>`) : ''}
       ${nb.length ? html`<section class="sec tight"><div class="lbl">NEIGHBOURS</div><div class="chips">${nb.map(n => html`<button class="chip" data-nb="${n}">${n}</button>`)}</div></section>` : ''}
-      <section class="sec tight"><div class="lbl">IN YOUR NOTEBOOK</div>${st.bags ? html`<p class="prose-p">${st.bags} ${st.bags === 1 ? 'bag' : 'bags'}, ${st.cups} ${st.cups === 1 ? 'cup' : 'cups'}${st.mean ? ', averaging ' + r1(st.mean) + ' out of 5' : ''}.</p>` : html`<p class="prose-p muted">You have not logged one of these yet.</p>`}</section>`;
+      <section class="sec tight"><div class="lbl">IN YOUR NOTEBOOK</div>${st.bags ? html`<p class="prose-p">${st.bags} ${st.bags === 1 ? 'bag' : 'bags'}, ${st.cups} ${st.cups === 1 ? 'cup' : 'cups'}${st.mean ? ', averaging ' + r1(st.mean) + ' out of 5' : ''}.${st.blendBags ? ' Includes ' + st.blendBags + (st.blendBags === 1 ? ' blend' : ' blends') + ' (' + st.blendCups + (st.blendCups === 1 ? ' cup' : ' cups') + ').' : ''}</p>` : html`<p class="prose-p muted">You have not logged one of these yet.</p>`}</section>`;
   }
   function openOrigin(name) {
     if (!KB().origins[name]) return;
@@ -151,7 +173,7 @@
     }
     if (kind === 'origins') {
       const by = {}; Object.entries(kb.origins).forEach(([k, v]) => (by[v.continent] = by[v.continent] || []).push(k));
-      return html`<h1 class="title">All origins</h1><p class="lede">Where coffee grows and what it tends to taste like.</p>${Object.keys(by).sort().map(ct => html`<section class="sec tight"><div class="lbl">${ct}</div><div class="list">${by[ct].sort().map(k => { const st = I().statsFor(c, b => b.country === k), pf = (kb.origins[k].profile || []).slice(0, 3);
+      return html`<h1 class="title">All origins</h1><p class="lede">Where coffee grows and what it tends to taste like.</p>${Object.keys(by).sort().map(ct => html`<section class="sec tight"><div class="lbl">${ct}</div><div class="list">${by[ct].sort().map(k => { const st = I().statsFor(c, b => I().hasOrigin(b, k)), pf = (kb.origins[k].profile || []).slice(0, 3);
         return html`<a class="lrow atl" href="#/learn/o/${encodeURIComponent(k)}"><span class="lb"><b>${k}</b><span class="kick">${pf.join(', ')}${st.bags ? ' · in your notebook' : ''}</span></span><span class="stripe" aria-hidden="true">${pf.map(n => html`<i class="${U.pat(U.notePat(n))}"></i>`)}</span></a>`; })}</div></section>`)}`;
     }
     if (kind === 'o') {
@@ -160,13 +182,13 @@
         <p class="lead">${o.primer}</p>${noteChips(o.profile || [])}
         <section class="sec"><div class="lbl">AT A GLANCE</div><div class="kvs"><div class="kv"><span class="lbl">Regions</span><span>${(o.subregions || []).join(', ')}</span></div><div class="kv"><span class="lbl">Altitude</span><span>${o.altitude}</span></div><div class="kv"><span class="lbl">Harvest</span><span>${o.harvest}</span></div><div class="kv"><span class="lbl">Processes</span><span>${(o.processes || []).join(', ')}</span></div><div class="kv"><span class="lbl">Varieties</span><span>${(o.varieties || []).join(', ')}</span></div></div></section>
         ${o.lookFor ? tsec('WHAT TO LOOK FOR', '', html`<p class="prose-p">${o.lookFor}</p>`) : ''}${o.brewTip ? tsec('BREWING TIP', '', html`<p class="prose-p">${o.brewTip}</p>`) : ''}
-        ${(o.neighbours || []).length ? html`<section class="sec"><div class="lbl">NEIGHBOURS</div><div class="chips">${o.neighbours.map(n => html`<a class="chip" href="#/learn/o/${encodeURIComponent(n)}">${n}</a>`)}</div></section>` : ''}${yours(c, b => b.country === id)}`;
+        ${(o.neighbours || []).length ? html`<section class="sec"><div class="lbl">NEIGHBOURS</div><div class="chips">${o.neighbours.map(n => html`<a class="chip" href="#/learn/o/${encodeURIComponent(n)}">${n}</a>`)}</div></section>` : ''}${yours(c, b => I().hasOrigin(b, id))}`;
     }
     if (kind === 'processes') return html`<h1 class="title">Processes</h1><p class="lede">What happens to the fruit changes the cup.</p><div class="list">${Object.entries(kb.processes).map(([k, v], i) => row('#/learn/p/' + encodeURIComponent(k), String(i + 1).padStart(2, '0'), k, v.summary))}</div>`;
     if (kind === 'p') {
       const p = kb.processes[id]; if (!p) return learn(['processes']);
       return html`${p.aka && p.aka.length ? html`<div class="lbl">ALSO CALLED ${p.aka.join(', ').toUpperCase()}</div>` : ''}<h1 class="title big">${id}</h1><p class="lead">${p.summary}</p>
-        ${tsec('IN THE CUP', '', html`<p class="prose-p">${p.cupEffect}</p>${noteChips(p.notes || [])}`)}${tsec('BREWING TIP', '', html`<p class="prose-p">${p.brewTip}</p>`)}${yours(c, b => b.process === id)}`;
+        ${tsec('IN THE CUP', '', html`<p class="prose-p">${p.cupEffect}</p>${noteChips(p.notes || [])}`)}${tsec('BREWING TIP', '', html`<p class="prose-p">${p.brewTip}</p>`)}${yours(c, b => I().hasProcess(b, id))}`;
     }
     if (kind === 'varieties') return html`<h1 class="title">Varieties</h1><p class="lede">The coffee plant's family tree.</p>${Object.entries(kb.varieties).map(([k, v]) => tsec(v.lineage ? v.lineage.toUpperCase() : 'VARIETY', k, html`<p class="prose-p">${v.summary} ${v.cup}</p>`))}`;
     if (kind === 'glossary') return html`<h1 class="title">Troubleshooting</h1><p class="lede">What each problem usually means, and what to try.</p>${['taste', 'flow', 'strength'].map(g => html`<section class="sec tight"><div class="lbl">${g.toUpperCase()}</div>${kb.issues.filter(x => x.group === g).map(x => html`<details class="disc"><summary><b>${x.label}</b>${icon('down')}</summary><div class="lbl sub">COMMON CAUSES</div><ul class="tight">${x.causes.map(t => html`<li>${t}</li>`)}</ul><div class="lbl sub">TRY</div><ul class="tight">${x.fixes.map(t => html`<li>${t}</li>`)}</ul></details>`)}</section>`)}`;
@@ -197,6 +219,11 @@
 
   B.acts = B.acts || {};
   Object.assign(B.acts, {
+    'ins-scope': () => {
+      const S = A().state, V = A().ui.insights, ms = Object.keys(KB().methods).filter(m => S.brews.some(b => b.method === m)), cur = V.scope;
+      const s = U.sheet({ title: 'Show cups from', cls: 'mini', body: html`<div class="chips" role="group" aria-label="Scope">${[...ms.map(m => [m, KB().methods[m].label]), ['all', 'All methods']].map(([k, l]) => html`<button class="chip" data-sc="${k}" aria-pressed="${pr(cur === k || (!cur && k === 'pourover'))}">${l}</button>`)}</div>` });
+      s.el.addEventListener('click', e => { const t = e.target.closest('[data-sc]'); if (!t) return; V.scope = t.dataset.sc; V.method = ''; V.grinder = ''; V.open = ''; s.close(); A().rerender(); });
+    },
     'ins-board': el => { A().ui.insights.board = el.dataset.v; A().rerender(); },
     'ins-method': el => { A().ui.insights.method = el.dataset.v; A().ui.insights.grinder = ''; A().ui.insights.open = ''; A().rerender(); },
     'ins-grinder': el => { A().ui.insights.grinder = el.dataset.v; A().rerender(); },

@@ -33,11 +33,18 @@
     return { beans, brews, bean: id => map.get(id), rated: rated(brews), prior: mean(rated(brews).map(b => b.rating)) || 3.5 };
   }
 
-  /* shrunk-mean leaderboard: one cup at five stars should not beat ten cups at 4.5 */
+  /* shrunk-mean leaderboard: one cup at five stars should not beat ten cups at 4.5.
+     keyFn returns a key, a list of keys, or {key, w} entries. A blend cup counts toward every component, weighted by its share. */
   function board(c, keyFn) {
     const groups = new Map();
-    c.rated.forEach(b => { const bean = c.bean(b.beanId); if (!bean) return; [].concat(keyFn(bean, b) || []).filter(Boolean).forEach(k => { if (!groups.has(k)) groups.set(k, []); groups.get(k).push(b.rating); }); });
-    return [...groups].map(([key, v]) => ({ key, n: v.length, mean: mean(v), score: shrink(v, c.prior) })).sort((a, b) => b.score - a.score || b.n - a.n);
+    c.rated.forEach(b => {
+      const bean = c.bean(b.beanId); if (!bean) return;
+      const per = new Map();
+      [].concat(keyFn(bean, b) || []).forEach(k => { const e = typeof k === 'object' && k ? k : { key: k, w: 1 }; if (e.key) per.set(e.key, (per.get(e.key) || 0) + (e.w == null ? 1 : e.w)); });
+      per.forEach((w, key) => { if (!groups.has(key)) groups.set(key, []); groups.get(key).push({ r: b.rating, w, blend: C().isBlend(bean) }); });
+    });
+    return [...groups].map(([key, v]) => { const sw = sum(v.map(x => x.w)), m = sum(v.map(x => x.r * x.w)) / sw;
+      return { key, n: v.length, mean: m, score: (sum(v.map(x => x.r * x.w)) + c.prior * 3) / (sw + 3), blend: v.some(x => x.blend) }; }).sort((a, b) => b.score - a.score || b.n - a.n);
   }
   const tastedSet = b => new Set([...(b.tasted || []), ...Object.entries(b.bagMatch || {}).filter(e => e[1] === 'found').map(e => e[0])]);
 
@@ -62,8 +69,8 @@
     return { notes, families: [...fam.values()].sort((a, b) => b.weight - a.weight) };
   }
   const leaders = {
-    origins: c => board(c, bean => bean.country), processes: c => board(c, bean => bean.process), roasters: c => board(c, bean => bean.roaster),
-    varieties: c => board(c, bean => bean.varieties), roast: c => board(c, bean => bean.roastLevel).map(x => Object.assign(x, { key: (KB().roastLevels[x.key] || {}).label || x.key }))
+    origins: c => board(c, bean => C().origins(bean).map(o => ({ key: o.country, w: o.share }))), processes: c => board(c, bean => C().origins(bean).map(o => ({ key: o.process, w: o.share }))), roasters: c => board(c, bean => bean.roaster),
+    varieties: c => board(c, bean => C().origins(bean).flatMap(o => o.varieties.map(v => ({ key: v, w: o.share / o.varieties.length })))), roast: c => board(c, bean => bean.roastLevel).map(x => Object.assign(x, { key: (KB().roastLevels[x.key] || {}).label || x.key }))
   };
 
   /* ---------- sweet spots ---------- */
@@ -157,7 +164,7 @@
   /* ---------- discovery ---------- */
   const firstSentence = s => (String(s || '').match(/^.*?[.!?](\s|$)/) || [s || ''])[0].trim();
   function discovery(c) {
-    const tried = new Set(c.beans.map(b => b.country)), triedP = new Set(c.beans.map(b => lc(b.process || '')));
+    const tried = new Set(c.beans.flatMap(b => C().origins(b).map(o => o.country))), triedP = new Set(c.beans.flatMap(b => C().origins(b).map(o => lc(o.process || ''))));
     const out = [], origins = KB().origins, top = leaders.origins(c).slice(0, 2);
     top.forEach(t => ((origins[t.key] || {}).neighbours || []).forEach(nb => {
       if (!tried.has(nb) && origins[nb] && !out.some(o => o.name === nb)) out.push({ type: 'origin', name: nb, reason: 'A neighbour of ' + t.key + ', which you rate ' + r1(t.mean) + '★. ' + firstSentence(origins[nb].primer), ask: 'Ask for ' + nb + ' lots' + (origins[nb].profile ? ' with ' + list(origins[nb].profile.slice(0, 3)).toLowerCase() : '') + '.' });
@@ -166,9 +173,11 @@
     Object.entries(KB().processes).filter(([p]) => !triedP.has(lc(p))).slice(0, 2).forEach(([p, v]) => out.push({ type: 'process', name: p, reason: 'You have not tried a ' + lc(p) + ' coffee yet. ' + (v.cupEffect || ''), ask: 'Ask for a ' + lc(p) + ' lot. ' + (v.brewTip || '') }));
     return out;
   }
+  const hasOrigin = (bean, name) => C().origins(bean).some(o => o.country === name);
+  const hasProcess = (bean, name) => C().origins(bean).some(o => o.process === name);
   function statsFor(c, test) {
-    const ids = new Set(c.beans.filter(test).map(b => b.id)), cups = c.rated.filter(b => ids.has(b.beanId));
-    return { bags: ids.size, cups: c.brews.filter(b => ids.has(b.beanId)).length, mean: mean(cups.map(b => b.rating)) };
+    const beans = c.beans.filter(test), ids = new Set(beans.map(b => b.id)), cups = c.rated.filter(b => ids.has(b.beanId)), blends = new Set(beans.filter(C().isBlend).map(b => b.id));
+    return { bags: ids.size, cups: c.brews.filter(b => ids.has(b.beanId)).length, mean: mean(cups.map(b => b.rating)), blendBags: blends.size, blendCups: c.brews.filter(b => blends.has(b.beanId)).length };
   }
 
   /* ---------- per-bag facts ---------- */
@@ -308,11 +317,30 @@
     return { x: clip(x), y: clip(y), uneven: dx ? dx.verdict === 'uneven' || sc.uneven >= 2 : false };
   }
 
+  /* the recipe behind your best-rated cups (optionally for one method or one bag): typical ratio, bloom, total time and temperature, plus what to ask the café for */
+  function bestRecipe(c, o) {
+    o = o || {};
+    const pool = c.rated.filter(b => (!o.method || b.method === o.method) && (!o.beanId || b.beanId === o.beanId));
+    if (!pool.length) return null;
+    const max = Math.max(...pool.map(b => b.rating));
+    let top = pool.filter(b => b.rating >= Math.max(max - 0.5, 4)); if (!top.length) top = pool.filter(b => b.rating === max);
+    top = top.sort((a, b) => b.rating - a.rating || b.at - a.at).slice(0, 6);
+    const med = arr => { const v = arr.filter(x => Number.isFinite(x) && x > 0).sort((x, y) => x - y); return v.length ? (v.length % 2 ? v[(v.length - 1) / 2] : (v[v.length / 2 - 1] + v[v.length / 2]) / 2) : null; };
+    const idx = top.map(b => b.grind && b.grind.index).filter(Number.isFinite), shop = top.map(b => b.grind).filter(g => g && g.source === 'shop' && g.setting != null);
+    const sameSetting = shop.length === top.length && shop.every(g => g.setting === shop[0].setting && g.grinder === shop[0].grinder);
+    const d = idx.length ? C().nearestDescriptor(mean(idx)) : null;
+    return { n: top.length, avg: mean(top.map(b => b.rating)), cup: top[0],
+      ratio: med(top.map(b => b.ratio || (b.doseG && b.waterG / b.doseG))), bloomS: med(top.map(b => { const v = b.timing && b.timing.bloomS; return v >= 10 && v <= 180 ? v : null; })),
+      totalS: med(top.map(total)), tempC: med(top.map(b => b.tempC)), doseG: med(top.map(b => b.doseG)), waterG: med(top.map(b => b.waterG)),
+      ask: sameSetting ? 'setting ' + shop[0].setting + (shop[0].grinder ? ' on the ' + shop[0].grinder.toLowerCase() : '') : d ? lc(d.label) + ', like ' + d.like.split(',')[0].trim() : null };
+  }
+
   /* ---------- roaster note ---------- */
   function roasterNote(bean, brews, settings) {
     const st = beanStats(bean, brews), best = st.best, kb = KB();
     const lines = ['Hi ' + (bean.roaster || 'there') + ' team,', ''];
-    lines.push('I picked up your ' + bean.name + (bean.country ? ' from ' + bean.country : '') + (bean.process ? ' (' + lc(bean.process) + ')' : '') + (bean.boughtFrom ? ' at ' + bean.boughtFrom : '') + ' and wanted to say thank you. ' +
+    const blend = C().isBlend(bean), comps = C().origins(bean);
+    lines.push('I picked up your ' + bean.name + (blend ? ' (a blend of ' + list(comps.map(o => (o.process ? lc(o.process) + ' ' : '') + o.country)) + ')' : bean.country ? ' from ' + bean.country : '') + (!blend && bean.process ? ' (' + lc(bean.process) + ')' : '') + (bean.boughtFrom ? ' at ' + bean.boughtFrom : '') + ' and wanted to say thank you. ' +
       (st.cups ? 'I have brewed it ' + st.cups + (st.cups === 1 ? ' time' : ' times') + ' so far' + (st.avg ? ', averaging ' + r1(st.avg) + ' out of 5.' : '.') : 'I am about to brew it for the first time.'));
     if (best) {
       const d = new Date(best.at), g = best.grind || {}, gdesc = g.source === 'home' && g.setting != null ? 'ground at ' + g.setting + ' on my ' + g.grinder : 'ground by the café (' + lc(g.descriptor || (g.setting != null ? 'setting ' + g.setting : 'for pour over')) + ')';
@@ -328,10 +356,11 @@
     if (missed.length) lines.push('', 'The one thing I could not find was ' + list(missed.map(lc)) + ', though I am happy to believe that is my brewing. Any tips for coaxing it out?');
     const procQ = { washed: 'Was there a long cold soak before washing, and did the lot ferment in tanks or in water?', natural: 'How long did it dry on the beds, and how often was it turned?', honey: 'How much of the mucilage was left on, and how long did it dry?' };
     const q = procQ[lc(bean.process || '')] || (bean.process ? 'Could you tell me a little about how the ' + lc(bean.process) + ' process was handled?' : 'Could you tell me a little about how this lot was processed?');
-    lines.push('', 'I am curious about this lot. ' + q + (bean.altitudeM ? ' It grows at around ' + bean.altitudeM + ' m, and I wonder how much of the character comes from the altitude.' : '') + (bean.station ? ' I would love to hear about ' + bean.station + '.' : ''));
-    lines.push('', 'Thank you for the care that goes into these. I will be back for the next one' + (bean.region ? ' from ' + bean.region : '') + '.', '', 'Cheers,');
+    if (blend) lines.push('', 'I am curious about the blend. What does each of the ' + list(comps.map(o => o.country)) + ' lots bring to it, and do the proportions change from batch to batch?');
+    else lines.push('', 'I am curious about this lot. ' + q + (bean.altitudeM ? ' It grows at around ' + bean.altitudeM + ' m, and I wonder how much of the character comes from the altitude.' : '') + (bean.station ? ' I would love to hear about ' + bean.station + '.' : ''));
+    lines.push('', 'Thank you for the care that goes into these. I will be back for the next one' + (!blend && bean.region ? ' from ' + bean.region : '') + '.', '', 'Cheers,');
     return lines.join('\n');
   }
 
-  B.insights = { tossLine, MIN_N, mean, r1, quantile, shrink, canon, familyOf, ctx, overview, favourites, topNotes, leaders, sweetSpots, freshnessCurve, issueStats, noteAccuracy, palate, discovery, statsFor, beanStats, diagnose, roasterNote, mapPoint, tastedSet, list, lc, mLabel, total };
+  B.insights = { tossLine, MIN_N, mean, r1, quantile, shrink, canon, familyOf, ctx, overview, favourites, topNotes, leaders, sweetSpots, freshnessCurve, issueStats, noteAccuracy, palate, discovery, bestRecipe, statsFor, hasOrigin, hasProcess, beanStats, diagnose, roasterNote, mapPoint, tastedSet, list, lc, mLabel, total };
 })();

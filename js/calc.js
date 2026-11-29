@@ -201,6 +201,36 @@
     return { grinder: settings.defaultGrinder, setting: null, descriptor: '', source: isCafe(grinderByName(settings.defaultGrinder, gs)) ? 'shop' : 'home', index: null };
   }
 
-  B.calc = { beanGrind, n, round, clamp, fmtTime, parseTime, daysBetween, grinderByName, clicksToIndex, indexToClicks, stepClicks, nearestDescriptor, descriptorIndex, shopIndex, shopKey,
+  /* ---------- blends: one accessor for every place that reads where a bag comes from ----------
+     A single origin reads from the bean's own fields. A blend (bean.blend, bean.components) gives one entry per component, with the share
+     normalised to 1 (equal when none is given; a missing share takes the average of the ones given). Top-level bean.country stays a readable
+     summary of the blend ("Ethiopia + Honduras") for old code and exports. */
+  const BLEND_SPLIT = /\s*[+\/&]\s*/;
+  function origins(bean) {
+    if (!bean) return [];
+    const one = () => [{ country: bean.country || '', region: bean.region || '', producer: bean.producer || '', station: bean.station || '', process: bean.process || '', varieties: (bean.varieties || []).slice(), share: 1 }];
+    const cs = bean.blend && Array.isArray(bean.components) ? bean.components.filter(c => c && (c.country || c.region || c.process)) : [];
+    if (cs.length < 2) return one();
+    const given = cs.map(c => (+c.share > 0 ? +c.share : 0)), have = given.filter(Boolean), avg = have.length ? have.reduce((a, b) => a + b, 0) / have.length : 1;
+    const w = given.map(g => g || avg), tot = w.reduce((a, b) => a + b, 0);
+    return cs.map((c, i) => ({ country: c.country || '', region: c.region || '', producer: c.producer || '', station: c.station || '', process: c.process || '', varieties: (c.varieties || []).slice(), share: w[i] / tot }));
+  }
+  const isBlend = bean => !!(bean && bean.blend && origins(bean).length > 1);
+  const uniq = a => [...new Set(a.filter(Boolean))];
+  /* "Ethiopia + Honduras" for a blend, the country for a single origin */
+  const originText = bean => (isBlend(bean) ? uniq(origins(bean).map(o => o.country)).join(' + ') : (bean && bean.country) || '');
+  const regionText = bean => (isBlend(bean) ? uniq(origins(bean).map(o => o.region)).join(' + ') : (bean && bean.region) || '');
+  /* a legacy bean whose country reads "Ethiopia + Honduras" becomes a blend; null when it is not one */
+  function parseBlend(bean, known) {
+    if (!bean || bean.blend || bean.components || !/[+\/&]/.test(bean.country || '')) return null;
+    const lookup = new Map(Object.keys(known || {}).map(k => [k.toLowerCase(), k]));
+    const parts = String(bean.country).split(BLEND_SPLIT).map(x => x.trim()).filter(Boolean), names = parts.map(x => lookup.get(x.toLowerCase()));
+    if (parts.length < 2 || names.some(x => !x)) return null;
+    const split = v => { const a = String(v || '').split(BLEND_SPLIT).map(x => x.trim()).filter(Boolean); return a.length === parts.length ? a : null; };
+    const reg = split(bean.region), pro = split(bean.process), prod = split(bean.producer), sta = split(bean.station), one = bean.process && !pro && !/[+\/&]/.test(bean.process) ? bean.process : '';
+    return names.map((country, i) => ({ country, region: reg ? reg[i] : '', producer: prod ? prod[i] : '', station: sta ? sta[i] : '', process: pro ? pro[i] : one, varieties: [] }));
+  }
+
+  B.calc = { origins, isBlend, originText, regionText, parseBlend, beanGrind, n, round, clamp, fmtTime, parseTime, daysBetween, grinderByName, clicksToIndex, indexToClicks, stepClicks, nearestDescriptor, descriptorIndex, shopIndex, shopKey,
     normGrind, askStep, shopText, isCafe, ratioFor, tempFor, retained, solve, recipe, schedule, targetTotal, freshness, suggestGrind };
 })();

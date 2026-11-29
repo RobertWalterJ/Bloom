@@ -58,7 +58,7 @@
   ];
   const PATNAMES = ['fine dots', 'diamonds', 'checker', 'diagonals', 'crosshatch', 'stripes', 'verticals', 'dense dots', 'sparse dots', 'brick', 'zigzag'];
   (function injectPatterns() {
-    const css = PATS.map((p, i) => `.p${i}{--pm:url("data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 8 8" width="8" height="8">' + p + '</svg>')}")}`).join('');
+    const css = PATS.map((p, i) => { const u = `url("data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 8 8" width="8" height="8">' + p + '</svg>')}")`; return `.p${i}{--pm:${u}}.q${i}{--pm2:${u}}`; }).join('');
     const st = document.createElement('style'); st.id = 'pats'; st.textContent = css; document.head.appendChild(st);
   })();
   const FAMI = { 'Fruity': 0, 'Floral': 1, 'Sweet': 2, 'Nutty & cocoa': 3, 'Spice': 4, 'Sour & fermented': 5, 'Green & vegetal': 6, 'Roasted': 7, 'Other': 8 };
@@ -66,6 +66,13 @@
   const notePat = n => famPat(B.insights.familyOf(n).family);
   const bagPat = bean => { let h = 7; String((bean && (bean.id || bean.name)) || 'x').split('').forEach(c => { h = (h * 31 + c.charCodeAt(0)) >>> 0; }); return h % PATS.length; };
   const pat = i => 'pat p' + i;
+  /* a blend wears its components' identity patterns split along a diagonal (the first two components); a single origin keeps its bag pattern */
+  const hashPat = (name, avoid) => { let h = 11; String(name || 'x').split('').forEach(c => { h = (h * 31 + c.charCodeAt(0)) >>> 0; }); let i = h % PATS.length; if (i === avoid) i = (i + 1) % PATS.length; return i; };
+  const bagPatCls = bean => {
+    if (!B.calc.isBlend(bean)) return pat(bagPat(bean));
+    const cs = B.calc.origins(bean), a = hashPat(cs[0].country || bean.name), b = hashPat(cs[1].country || bean.name + '2', a);
+    return 'pat bl p' + a + ' q' + b;
+  };
   /* an inline SVG pattern def, for charts: fill with url(#id) */
   const svgPat = (i, id) => `<pattern id="${id}" width="8" height="8" patternUnits="userSpaceOnUse" style="color:var(--ink);fill:currentColor">${PATS[i]}</pattern>`;
 
@@ -302,6 +309,6 @@
   const segBar = parts => raw(`<div class="segbar" role="img" aria-label="${esc(parts.map(p => p.label + ' ' + p.pct + '%').join(', '))}">${parts.map(p => `<i class="${pat(p.pat)}" style="flex:${p.w}" title="${esc(p.label)}"></i>`).join('')}</div>`);
 
   B.ui = { $, $$, esc, raw, html, set, Raw, icon, methodIcon, toast, undoToast, sheet, confirm, closeAll, lazy, release, md, haptic, clamp,
-    dateStr, dayLabel, shortDate, timeLabel, clock24, monoDay, famPat, notePat, bagPat, pat, svgPat, PATNAMES,
+    dateStr, dayLabel, shortDate, timeLabel, clock24, monoDay, famPat, notePat, bagPat, bagPatCls, pat, svgPat, PATNAMES,
     mug, dotRow, freshMeter, freshLevel, fiveDots, ratingDots, scoreSegs, detent, paintDetent, ring, emptyArt, dotPlot, rangeTrack, dotColumns, segBar };
 })();

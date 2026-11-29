@@ -2,17 +2,18 @@
 (function () {
   'use strict';
   const B = (window.Bloom = window.Bloom || {});
-  const { html, raw, icon, set, $, $$, toast, sheet } = B.ui;
-  const C = () => B.calc, I = () => B.insights, KB = () => window.KB, db = B.db;
+  const { html, raw, icon, set, $, $$, toast, sheet, haptic, clamp } = B.ui;
+  const C = () => B.calc, I = () => B.insights, KB = () => window.KB, db = B.db, U = B.ui;
   const pr = v => String(!!v);
   const r1 = v => (Math.round(v * 10) / 10).toFixed(1);
   const mLabel = m => (KB().methods[m] || { label: m }).label;
   const state = { beans: [], brews: [], settings: db.settings.get() };
   const scope = { urls: [] };
-  const A = (B.app = { state, ui: { insights: { board: 'origins', method: '', grinder: '' }, shelf: { q: '' }, journal: { method: '', bean: '' } } });
+  const A = (B.app = { state, ui: { insights: { board: 'origins', method: '', grinder: '', open: '' }, shelf: { q: '' }, journal: { method: '', bean: '' } } });
   B.acts = B.acts || {};
   const beanOf = id => state.beans.find(b => b.id === id);
   const active = () => state.beans.filter(b => b.status !== 'finished');
+  const WORDS = ['Zero', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine', 'Ten', 'Eleven', 'Twelve', 'Thirteen', 'Fourteen', 'Fifteen', 'Sixteen', 'Seventeen', 'Eighteen', 'Nineteen', 'Twenty'];
 
   /* ---------- data ---------- */
   A.saveBrew = async d => {
@@ -38,123 +39,277 @@
   function applyTheme(t) {
     if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t; else delete document.documentElement.dataset.theme;
     const dark = t === 'dark' || (t !== 'light' && matchMedia('(prefers-color-scheme: dark)').matches);
-    $('meta[name=theme-color]').content = dark ? '#141110' : '#F5F1EA';
+    $('meta[name=theme-color]').content = dark ? '#EEE6D2' : '#1C1A15';
   }
 
   /* ---------- shared bits ---------- */
-  const cueHtml = (bean, at) => { const f = C().freshness(bean, at); return f ? html`<span class="cue ${f.cue}"><span class="dot" style="background:currentColor"></span>${f.text}, ${f.cue}</span>` : ''; };
-  const photoBox = (bean, cls = 'ph') => html`<div class="${cls}" style="${B.ui.swatch(bean)}" ${bean.photoIds && bean.photoIds[0] ? raw('data-photo="' + bean.photoIds[0] + '" data-kind="thumb"') : ''}>${bean.photoIds && bean.photoIds[0] ? '' : bean.country || ''}</div>`;
-  const noteDots = b => html`<div class="dots" aria-hidden="true">${[...I().tastedSet(b)].slice(0, 8).map(n => html`<i style="background:${I().familyOf(n).color}"></i>`)}</div>`;
-  const entry = (b, showBean) => {
-    const bean = beanOf(b.beanId) || { name: 'Deleted bag' };
-    return html`<button class="entry" data-act="open-brew" data-v="${b.id}"><div><b>${showBean ? bean.name : mLabel(b.method) + (b.brewer && b.brewer !== mLabel(b.method) ? ' / ' + b.brewer : '')}</b>
-      <div class="muted small">${showBean ? mLabel(b.method) + ' / ' : B.ui.shortDate(b.at) + ' / '}${b.doseG} g : ${b.waterG} g${(b.timing && (b.timing.totalS || b.timing.steepS)) ? ' / ' + C().fmtTime(b.timing.totalS || b.timing.steepS) : ''}</div>${noteDots(b)}</div><div class="stars-s">${b.rating != null ? b.rating + '★' : ''}</div></button>`;
+  const sq = (bean, cls = 'sq') => { const ph = bean && bean.photoIds && bean.photoIds[0]; return html`<span class="${cls} ${U.pat(U.bagPat(bean))}" ${ph ? raw('data-photo="' + ph + '" data-kind="thumb"') : ''}></span>`; };
+  const flavDots = b => html`<span class="fdots" aria-hidden="true">${[...I().tastedSet(b)].slice(0, 4).map(n => html`<i class="${U.pat(U.notePat(n))}"></i>`)}</span>`;
+  const dataLine = b => `${b.doseG} G · ${b.waterG} G · 1:${r1(b.ratio || b.waterG / b.doseG)}`;
+  const entry = (b, o = {}) => {
+    const bean = beanOf(b.beanId) || { name: 'House recipe' };
+    return html`<button class="jrow" data-act="open-brew" data-v="${b.id}"><span class="jt">${o.date ? U.shortDate(b.at).toUpperCase() : U.clock24(b.at)}</span>
+      <span class="jm"><b>${o.noBean ? '' : html`<i class="mi">${U.methodIcon(b.method)}</i>`}${o.noBean ? mLabel(b.method) : bean.name}</b><span class="data">${dataLine(b)}${(b.timing && (b.timing.totalS || b.timing.steepS)) ? ' · ' + C().fmtTime(b.timing.totalS || b.timing.steepS) : ''}</span></span>
+      <span class="jr">${U.ratingDots(b.rating)}${flavDots(b)}</span></button>`;
   };
-  const welcome = html`<div class="empty"><img class="mark" src="icons/favicon.svg" alt=""><h2>A notebook for curious brewers</h2><p class="muted">Keep your bags, dial in the dose, time the brew and learn what your palate loves. Everything stays on this phone.</p>
-    <div class="stack"><button class="btn primary block" data-act="add-bag">Add your first bag</button><button class="btn block" data-act="load-sample">Explore with sample data</button></div></div>`;
+  const days = bean => { const f = C().freshness(bean); return f ? f.days : null; };
+  const cartridge = bean => {
+    if (!bean) return html`<button class="cart" data-act="bag-picker" aria-label="Choose a bag"><span class="sq house" aria-hidden="true"></span><span class="ct"><b>House recipe</b><span class="lbl">No bag picked</span></span><span class="cm">${U.icon('down')}</span></button>`;
+    const d = days(bean);
+    return html`<button class="cart" data-act="bag-picker" aria-label="Choose a bag, now ${bean.name}">${sq(bean)}<span class="ct"><b>${bean.name}</b><span class="lbl">${bean.roaster || 'No roaster'}</span></span>
+      <span class="cm">${d != null ? html`${U.freshMeter(d)}<span class="lbl">DAY ${d}</span>` : html`<span class="lbl">NO ROAST DATE</span>`}</span></button>`;
+  };
+  const emptyBlock = (art, text, actions) => html`<div class="empty">${art === 'mug' ? U.mug() : U.emptyArt(art)}<p>${text}</p><div class="stack">${actions}</div></div>`;
 
   /* ---------- Brew ---------- */
-  const draftDefaults = { beanId: '', method: 'pourover', brewer: '', ml: 300, mode: null, ratio: null };
-  let draft = Object.assign({}, draftDefaults, db.ls.get('draft', {}));
-  const saveDraft = () => db.ls.set('draft', draft);
-  function currentBean() { let b = beanOf(draft.beanId); if (!b || b.status === 'finished') { b = active()[0]; draft.beanId = b ? b.id : ''; } return b; }
-  function plan() {
-    const bean = currentBean(), s = state.settings, method = draft.method, mode = draft.mode || s.volumeMode;
-    const ratio = draft.ratio != null ? draft.ratio : C().ratioFor(method, bean.roastLevel, s);
-    const sol = C().solve({ method, ml: draft.ml, mode, ratio });
-    return Object.assign(sol, { bean, method, mode, tempC: C().tempFor(method, bean.roastLevel, s), grind: C().suggestGrind({ bean, method, brews: state.brews, settings: s }), steps: C().recipe(method, sol.doseG, sol.waterG), defaultRatio: C().ratioFor(method, bean.roastLevel, s) });
+  const RATIOS = [19, 18, 17, 16.7, 16, 15, 14];
+  const draftDefaults = { beanId: null, method: 'pourover', brewer: '', ml: 300, mode: null, ratio: null };
+  let draft = Object.assign({}, draftDefaults, db.ls.get('last', null) || db.ls.get('draft', {}));
+  if (draft.beanId === '') draft.beanId = null;
+  draft.ml = clamp(+draft.ml || 300, 100, 1000);
+  const saveDraft = () => db.ls.set('last', draft);
+  function currentBean() {
+    if (draft.beanId === 'none') return null;
+    let b = beanOf(draft.beanId); if (!b || b.status === 'finished') { b = active()[0] || null; draft.beanId = b ? b.id : null; }
+    return b;
   }
+  function plan() {
+    const bean = currentBean(), s = state.settings, method = draft.method, mode = draft.mode || s.volumeMode, roast = bean && bean.roastLevel;
+    const ratio = draft.ratio != null ? draft.ratio : C().ratioFor(method, roast, s);
+    const sol = C().solve({ method, ml: draft.ml, mode, ratio });
+    return Object.assign(sol, { bean, method, mode, tempC: C().tempFor(method, roast, s), grind: C().suggestGrind({ bean, method, brews: state.brews, settings: s }), steps: C().recipe(method, sol.doseG, sol.waterG), defaultRatio: C().ratioFor(method, roast, s) });
+  }
+  function persona(p) {
+    const bean = p.bean;
+    if (!bean) return "No bag picked. Here's a solid house recipe.";
+    const mine = state.brews.filter(b => b.beanId === bean.id && b.rating != null && b.method === p.method).sort((a, b) => b.at - a.at)[0];
+    if (mine) {
+      const dx = I().diagnose(mine, bean, { grinders: state.settings.grinders });
+      if (dx.verdict === 'under') return 'Last cup ran sour. Try ' + Math.min(98, (mine.tempC || p.tempC) + 2) + ' °C this time.';
+      if (dx.verdict === 'over') return 'Last cup ran bitter. Try ' + Math.max(85, (mine.tempC || p.tempC) - 2) + ' °C this time.';
+      if (dx.verdict === 'uneven') return 'Last cup came out uneven. Pour in slow circles and swirl at the end.';
+      if (mine.rating >= 4) return 'Last cup scored ' + mine.rating + '. Hold the recipe and change one thing at most.';
+    }
+    const d = days(bean), w = n => (n <= 20 ? WORDS[n] : String(n));
+    if (d != null) {
+      if (d < 0) return 'Roast date is in the future. Check the bag.';
+      if (d < 5) return w(d) + (d === 1 ? ' day' : ' days') + ' off roast. Expect a lively bloom; give it 45 seconds.';
+      if (d <= 30) return w(d) + ' days off roast. Right in the window.';
+      if (d <= 45) return w(d) + ' days off roast. Starting to fade, so brew it soon.';
+      return 'Day ' + d + '. Still coffee. Go a touch hotter to coax it.';
+    }
+    const pr0 = (bean.process || '').toLowerCase();
+    if (pr0 === 'natural') return 'A natural. Expect fruit; keep the water just off the boil.';
+    if (pr0 === 'washed') return 'A washed coffee. Clean and bright, so a finer grind brings out the sweetness.';
+    return bean.name + '. Let’s brew.';
+  }
+
+  /* dial: 60 dots across a 300 degree sweep, 100 to 1000 ml */
+  const ML = [100, 1000];
+  function dialSvg(ml) {
+    const f = (ml - ML[0]) / (ML[1] - ML[0]), c = 120, R = 104, a0 = -150, span = 300;
+    const pos = a => { const t = (a - 90) * Math.PI / 180; return [c + R * Math.cos(t), c + R * Math.sin(t)]; };
+    let g = '';
+    for (let i = 0; i < 60; i++) { const a = a0 + i * span / 59, [x, y] = pos(a), on = i / 59 <= f + 0.0001; g += `<circle class="${on ? 'on' : 'off'}${i % 10 === 0 ? ' big' : ''}" cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${i % 10 === 0 ? 3.4 : 2.6}"/>`; }
+    const [ix, iy] = pos(a0 + f * span);
+    g += `<circle class="ind" cx="${ix.toFixed(1)}" cy="${iy.toFixed(1)}" r="8"/><circle class="indc" cx="${ix.toFixed(1)}" cy="${iy.toFixed(1)}" r="2.5"/>`;
+    g += `<text class="t" x="40" y="214" text-anchor="middle">100</text><text class="t" x="200" y="214" text-anchor="middle">1000</text>`;
+    return `<svg viewBox="0 0 240 240" aria-hidden="true">${g}</svg>`;
+  }
+  const modeOf = () => draft.mode || state.settings.volumeMode;
+  function dialHtml() {
+    return html`<div class="dial" id="b-dial" role="slider" tabindex="0" aria-label="Volume in millilitres" aria-valuemin="100" aria-valuemax="1000" aria-valuenow="${draft.ml}" aria-valuetext="${draft.ml} millilitres of ${modeOf() === 'cup' ? 'coffee in the cup' : 'water'}">${raw(dialSvg(draft.ml))}<div class="dial-c"><span class="doto" id="b-ml">${draft.ml}</span><button class="dial-mode lbl" data-act="mode" aria-label="Toggle between water poured and coffee in the cup" id="b-mode">${raw('ML &middot; ' + (modeOf() === 'cup' ? 'IN CUP' : 'WATER'))}</button></div></div>`;
+  }
+  function setVol(ml, quiet) {
+    ml = clamp(Math.round(ml), ML[0], ML[1]); if (ml === draft.ml && !quiet) return;
+    const changed = ml !== draft.ml; draft.ml = ml;
+    const d = $('#b-dial'); if (!d) return;
+    d.querySelector('svg').outerHTML = dialSvg(ml); $('#b-ml').textContent = ml; d.setAttribute('aria-valuenow', ml);
+    d.setAttribute('aria-valuetext', ml + ' millilitres of ' + (modeOf() === 'cup' ? 'coffee in the cup' : 'water'));
+    $$('[data-act=vol-set]').forEach(b => b.setAttribute('aria-pressed', pr(+b.dataset.v === ml)));
+    if (changed && ml % 10 === 0) haptic(4);
+    brewOut();
+  }
+  function bindDial(root) {
+    const d = $('#b-dial', root); if (!d) return;
+    let drag = null;
+    const fromEvent = e => {
+      const r = d.getBoundingClientRect(), dx = e.clientX - (r.left + r.width / 2), dy = e.clientY - (r.top + r.height / 2);
+      const ang = Math.atan2(dx, -dy) * 180 / Math.PI;
+      const f = ang > 150 ? 1 : ang < -150 ? 0 : (ang + 150) / 300;
+      return Math.round((ML[0] + f * (ML[1] - ML[0])) / 10) * 10;
+    };
+    d.addEventListener('pointerdown', e => {
+      if (e.target.closest('[data-act=mode]')) return;
+      const r = d.getBoundingClientRect(), dist = Math.hypot(e.clientX - (r.left + r.width / 2), e.clientY - (r.top + r.height / 2));
+      drag = dist < 62 ? { vert: true, y0: e.clientY, ml0: draft.ml } : { vert: false };
+      d.setPointerCapture(e.pointerId); d.classList.add('drag');
+      if (!drag.vert) setVol(fromEvent(e));
+    });
+    d.addEventListener('pointermove', e => { if (!drag) return; setVol(drag.vert ? Math.round((drag.ml0 + (drag.y0 - e.clientY) * 3) / 10) * 10 : fromEvent(e)); });
+    const end = () => { drag = null; d.classList.remove('drag'); saveDraft(); };
+    d.addEventListener('pointerup', end); d.addEventListener('pointercancel', end);
+    d.addEventListener('keydown', e => {
+      const k = { ArrowUp: 10, ArrowRight: 10, ArrowDown: -10, ArrowLeft: -10, PageUp: 50, PageDown: -50 }[e.key];
+      if (k) { e.preventDefault(); setVol(draft.ml + k); saveDraft(); } else if (e.key === 'Home') { e.preventDefault(); setVol(ML[0]); } else if (e.key === 'End') { e.preventDefault(); setVol(ML[1]); }
+    });
+  }
+
+  /* recipe timeline: blocks proportional to time, cumulative weight above, bloom red, waits dotted */
+  function timeline(p) {
+    const steps = p.steps, tgt = C().targetTotal(p.method), end = Math.round((tgt[0] + tgt[1]) / 2), W = 360, L = 4, R = 4, y0 = 30, hh = 16;
+    const segs = []; let prev = 0;
+    steps.forEach((st, i) => {
+      const next = steps[i + 1], to = st.toG, gapEnd = Math.min(next ? next.atS : end, end), gap = gapEnd - st.atS;
+      if (st.atS >= end) return;
+      if (to != null && to > prev) segs.push({ a: st.atS, b: st.atS + (p.method === 'pourover' ? gap : Math.min(gap, 15)), g: to, bloom: p.method === 'pourover' && i === 0 });
+      if (to != null) prev = to;
+    });
+    const total = Math.max(end, ...segs.map(s => s.b)), X = t => L + t / total * (W - L - R);
+    let g = '', lastX = -99;
+    const pts = []; for (let x = X(0); x < X(total); x += 6) pts.push(x);
+    g += pts.map(x => `<circle class="wait" cx="${x.toFixed(1)}" cy="${y0 + hh / 2}" r="1.5"/>`).join('');
+    segs.forEach(s => {
+      const x = X(s.a), w = Math.max(6, X(s.b) - X(s.a)), cx = clamp(x + w / 2, 16, W - 16);
+      g += `<rect class="blk${s.bloom ? ' bloom' : ''}" x="${x.toFixed(1)}" y="${y0}" width="${w.toFixed(1)}" height="${hh}" rx="3"/><text class="t w" x="${cx.toFixed(1)}" y="${y0 - 8}" text-anchor="middle">${s.g}</text>`;
+    });
+    [...segs.map(s => s.a), total].forEach((t, i, arr) => {
+      const x = X(t); if (x - lastX < 34) return; lastX = x;
+      const anchor = i === 0 ? 'start' : i === arr.length - 1 ? 'end' : 'middle';
+      g += `<text class="t" x="${(i === 0 ? L : i === arr.length - 1 ? W - R : x).toFixed(1)}" y="${y0 + hh + 18}" text-anchor="${anchor}">${C().fmtTime(t)}</text>`;
+    });
+    const desc = 'Recipe timeline: ' + segs.map(s => (s.bloom ? 'bloom' : 'pour') + ' to ' + s.g + ' grams at ' + C().fmtTime(s.a)).join(', ') + ', finishing around ' + C().fmtTime(total) + '.';
+    return raw(`<svg class="chart tl" viewBox="0 0 ${W} 74" role="img" aria-label="${U.esc(desc)}">${g}</svg>`);
+  }
+
   function brewView() {
-    if (!state.beans.length) return welcome;
-    if (!active().length) return html`<h2 class="page-h">What's in the cup today?</h2><div class="card"><p>All your bags are marked finished. Add a new one to brew.</p><button class="btn primary" data-act="add-bag">Add a bag</button></div>`;
-    const bean = currentBean(), m = KB().methods[draft.method];
+    const m = KB().methods[draft.method];
     if (!m.brewers.includes(draft.brewer)) draft.brewer = m.brewers[0];
-    return html`<h2 class="page-h">What's in the cup today?</h2>
-      <div class="bags" id="bags" role="group" aria-label="Choose a bag">${active().map(b => html`<button class="bagcard" data-act="pick-bean" data-v="${b.id}" aria-pressed="${pr(b.id === bean.id)}">${photoBox(b)}<div class="meta"><span class="small muted">${b.roaster}</span><b>${b.name}</b>${cueHtml(b)}</div></button>`)}
-        <button class="bagcard" data-act="add-bag"><span class="add">${icon('plus')}<span>Add a bag</span></span></button></div>
-      <div class="stack" style="margin-top:8px">
-        <div class="seg" role="group" aria-label="Method">${Object.entries(KB().methods).map(([k, v]) => html`<button data-act="method" data-v="${k}" aria-pressed="${pr(k === draft.method)}">${v.label}</button>`)}</div>
-        <label class="field" style="margin:0"><span>Brewer</span><select id="brewer">${m.brewers.map(b => html`<option ${b === draft.brewer ? raw('selected') : ''}>${b}</option>`)}</select></label>
-        <section class="card"><div class="vol"><button class="step" data-act="vol" data-v="-25" aria-label="25 ml less">−</button><input id="vol" type="number" inputmode="numeric" min="50" max="2000" value="${draft.ml}" aria-label="Volume in millilitres"><span class="unit">ml</span><button class="step" data-act="vol" data-v="25" aria-label="25 ml more">+</button></div>
-          <div class="chips" style="justify-content:center;margin:12px 0">${[200, 250, 300, 350, 500, 750].map(v => html`<button class="chip" data-act="vol-set" data-v="${v}" aria-pressed="${pr(v === draft.ml)}">${v}</button>`)}</div>
-          <div class="seg" role="group" aria-label="Volume means"><button data-act="mode" data-v="water" aria-pressed="${pr((draft.mode || state.settings.volumeMode) === 'water')}">Water I pour</button><button data-act="mode" data-v="cup" aria-pressed="${pr((draft.mode || state.settings.volumeMode) === 'cup')}">Coffee in the cup</button></div></section>
-        <section class="card"><div class="row spread"><span class="label" style="margin:0">Strength</span><span><b id="ratio-out"></b> <button class="btn quiet sm" data-act="ratio-reset" id="ratio-reset" style="min-height:44px;padding:0 8px">Reset</button></span></div>
-          <input type="range" id="strength" min="0" max="60" step="1" aria-label="Strength, lighter to stronger"><div class="row spread small muted"><span>Lighter 1:19</span><span>Stronger 1:13</span></div></section>
-        <div id="brew-out"></div></div>`;
+    const noBags = !state.beans.length;
+    return html`<section class="hero-dots">
+        <div id="b-cart"></div>
+        <div class="personaw"><span id="b-mug"></span><p class="persona" id="b-persona"></p></div>
+        ${noBags ? html`<div class="prompt"><button class="btn primary sm" data-act="add-bag">Add your first bag</button><button class="btn sm" data-act="load-sample">Try sample data</button></div>` : ''}
+        <div class="seg methods" role="group" aria-label="Method">${Object.entries(KB().methods).map(([k, v]) => html`<button data-act="method" data-v="${k}" aria-pressed="${pr(k === draft.method)}">${U.methodIcon(k)}<span>${v.label}</span></button>`)}</div>
+        <label class="brewer"><span class="sr">Brewer</span><select id="brewer">${m.brewers.map(b => html`<option ${b === draft.brewer ? raw('selected') : ''}>${b}</option>`)}</select>${U.icon('down')}</label>
+      </section>
+      <section class="sec"><div class="lbl">01 / VOLUME</div>${dialHtml()}
+        <div class="chips center" role="group" aria-label="Quick volumes">${[250, 300, 350, 500].map(v => html`<button class="chip" data-act="vol-set" data-v="${v}" aria-pressed="${pr(v === draft.ml)}">${v}</button>`)}</div></section>
+      <section class="sec"><div class="lbl">02 / DOSE</div>
+        <div class="dose"><span class="doto" id="b-dose">0</span><span class="unit lbl">G</span></div>
+        <div class="data dline" id="b-dline"></div>
+        <div class="strength"><div class="srow"><span class="lbl">Lighter</span><span class="data" id="b-ratio"></span><span class="lbl">Stronger</span></div>
+          ${U.detent({ key: 'strength', n: 7, index: 3, aria: 'Strength, lighter to stronger' })}
+          <button class="tbtn" data-act="ratio-reset" id="ratio-reset" hidden>Reset strength</button></div></section>
+      <section class="sec"><div class="lbl">03 / GRIND</div><div id="b-grind"></div></section>
+      <section class="sec"><div class="lbl">04 / RECIPE</div><div id="b-recipe"></div></section>
+      <div class="actionbar"><button class="btn primary block" data-act="start">${icon('play')} Start brew</button><button class="tbtn" data-act="log">Log without timer</button></div>`;
   }
   function brewOut() {
-    const p = plan(), s = state.settings;
-    $('#ratio-out').textContent = '1:' + p.ratio.toFixed(1); $('#strength').value = Math.round((19 - p.ratio) * 10); $('#ratio-reset').hidden = draft.ratio == null;
-    const g = p.grind;
-    const grindMain = g.source === 'shop' && p.bean.shopGrind ? C().shopText(p.bean.shopGrind).replace(/^for /, '') : g.clicks != null ? g.clicks + (g.grinder.unit === 'clicks' ? ' clicks' : '') : g.descriptor.toLowerCase();
-    set($('#brew-out'), html`<section class="card hero"><div class="eyebrow">Today's recipe</div><div class="big" style="margin-top:8px">${p.doseG.toFixed(1)}<small>g coffee</small></div><div class="big">${p.waterG}<small>g water</small></div>
-        <div class="sub">${p.mode === 'cup' ? 'About ' + draft.ml + ' ml in the cup. ' : ''}1:${p.ratio.toFixed(1)} ratio</div>
-        <div class="facts"><div><b>${p.bloomG ? p.bloomG + ' g' : 'None'}</b><span>bloom</span></div><div><b>${p.tempC} °C</b><span>water</span></div><div><b style="font-size:17px">${grindMain}</b><span>grind</span></div></div></section>
-      <section class="card flat" style="margin-top:16px"><div class="label">Grind</div><p style="margin:0">${g.reason}</p>${g.ask ? html`<p style="margin:8px 0 0"><b>${g.ask}</b></p>` : ''}</section>
-      <section class="card" style="margin-top:16px"><h3>Recipe</h3><ol class="steps">${p.steps.map(st => html`<li><time>${C().fmtTime(st.atS)}</time><span><b>${st.label}</b><br><span class="note-line">${st.note}</span></span><span class="w">${st.toG ? st.toG + ' g' : ''}</span></li>`)}</ol>
-        <p class="note-line" style="margin:8px 0 0">${KB().methods[p.method].tips ? KB().methods[p.method].tips[0] : ''}</p></section>
-      <div class="row" style="margin-top:16px"><button class="btn primary grow" data-act="start" style="min-height:56px">${icon('play')} Start brew</button><button class="btn grow" data-act="log" style="min-height:56px">Log a brew</button></div>`);
+    const p = plan(), g = p.grind;
+    if (!$('#b-dose')) return;
+    set($('#b-cart'), cartridge(p.bean)); U.lazy($('#b-cart'), scope);
+    $('#b-persona').textContent = persona(p);
+    set($('#b-mug'), p.bean ? '' : U.mug(true));
+    $('#b-dose').textContent = p.doseG.toFixed(1);
+    $('#b-dose').setAttribute('aria-label', p.doseG.toFixed(1) + ' grams of coffee');
+    $('#b-dline').textContent = 'WATER ' + p.waterG + ' G · RATIO 1:' + p.ratio.toFixed(1) + ' · ' + p.tempC + ' °C';
+    $('#b-ratio').textContent = '1:' + p.ratio.toFixed(1);
+    const near = RATIOS.reduce((bi, r, i) => (Math.abs(r - p.ratio) < Math.abs(RATIOS[bi] - p.ratio) ? i : bi), 0);
+    U.paintDetent($('.detent[data-d=strength]'), near);
+    $('#ratio-reset').hidden = draft.ratio == null;
+    const grindText = p.bean && p.bean.shopGrind ? 'Ground at the café: ' + C().shopText(p.bean.shopGrind).replace(/^for /, 'for ') + '.' : g.reason;
+    set($('#b-grind'), html`<p class="grind">${grindText}</p>${g.ask ? html`<p class="grind next">${g.ask}</p>` : ''}${g.source !== 'shop' && g.clicks != null ? html`<p class="grind next">${g.clicks} ${g.grinder.unit === 'clicks' ? 'clicks' : 'on the dial'} at home.</p>` : ''}`);
+    set($('#b-recipe'), html`${timeline(p)}<details class="steps"><summary>Show steps</summary><ol>${p.steps.map(st => html`<li><time>${C().fmtTime(st.atS)}</time><span><b>${st.label}</b><br><span class="note-line">${st.note}</span></span><span class="w data">${st.toG ? st.toG + ' g' : ''}</span></li>`)}</ol>${KB().methods[p.method].tips ? html`<p class="note-line">${KB().methods[p.method].tips[0]}</p>` : ''}</details>`);
+    const m = $('#b-mode'); if (m) m.innerHTML = 'ML &middot; ' + (p.mode === 'cup' ? 'IN CUP' : 'WATER');
     saveDraft();
   }
   function newBrew(p) {
     const grind = C().beanGrind(p.bean, state.settings);
     if (grind.index == null && p.grind.clicks != null && grind.source === 'home') { grind.setting = p.grind.clicks; grind.index = p.grind.index; }
-    return { id: db.uid(), beanId: p.bean.id, at: Date.now(), method: p.method, brewer: draft.brewer, targetMl: draft.ml, volumeMode: p.mode, ratio: p.ratio, doseG: p.doseG, waterG: p.waterG, tempC: p.tempC,
+    return { id: db.uid(), beanId: p.bean ? p.bean.id : '', at: Date.now(), method: p.method, brewer: draft.brewer, targetMl: draft.ml, volumeMode: p.mode, ratio: p.ratio, doseG: p.doseG, waterG: p.waterG, tempC: p.tempC,
       grind, timing: { bloomWaterG: p.bloomG, bloomS: 0, laps: [], totalS: 0, steepS: 0 }, rating: null, attrs: {}, tasted: [], bagMatch: {}, issues: [], comment: '' };
   }
+  function openPicker() {
+    const cur = currentBean();
+    const row = b => html`<button class="pickrow" data-pick="${b.id}" aria-pressed="${pr(cur && cur.id === b.id)}">${sq(b)}<span class="ct"><b>${b.name}</b><span class="lbl">${b.roaster || 'No roaster'}</span></span><span class="cm">${days(b) != null ? html`${U.freshMeter(days(b))}<span class="lbl">DAY ${days(b)}</span>` : ''}</span></button>`;
+    const s = sheet({ title: 'Choose a bag', body: html`${active().length ? '' : html`<div class="pickempty">${U.mug(true)}<p>No bags yet. Add the one you\u2019re drinking, or brew the house recipe.</p></div>`}<div class="picklist">${active().map(row)}<button class="pickrow" data-pick="none" aria-pressed="${pr(!cur)}"><span class="sq house" aria-hidden="true"></span><span class="ct"><b>No bag: house recipe</b><span class="lbl">Just the calculator</span></span></button></div><div class="stack pickadd"><button class="btn block" data-pick="add">${icon('plus')} Add a bag</button></div>`, cls: 'short' });
+    s.el.addEventListener('click', e => {
+      const t = e.target.closest('[data-pick]'); if (!t) return;
+      const v = t.dataset.pick;
+      if (v === 'add') { s.close(); setTimeout(() => B.rate.openBeanForm(null), 230); return; }
+      draft.beanId = v; draft.ratio = null; saveDraft(); s.close(); haptic(6); brewOut();
+    });
+  }
   Object.assign(B.acts, {
-    'pick-bean': el => { draft.beanId = el.dataset.v; $$('[data-act=pick-bean]').forEach(b => b.setAttribute('aria-pressed', pr(b === el))); brewOut(); },
+    'bag-picker': openPicker,
+    orig: el => { const on = el.getAttribute('aria-pressed') !== 'true'; el.setAttribute('aria-pressed', String(on)); $('#gallery').classList.toggle('orig', on); },
     method: el => { draft.method = el.dataset.v; draft.brewer = ''; draft.ratio = null; A.rerender(); },
-    vol: el => { draft.ml = Math.max(50, Math.min(2000, (+draft.ml || 0) + +el.dataset.v)); syncVol(); },
-    'vol-set': el => { draft.ml = +el.dataset.v; syncVol(); },
-    mode: el => { draft.mode = el.dataset.v; $$('[data-act=mode]').forEach(b => b.setAttribute('aria-pressed', pr(b === el))); brewOut(); },
+    'vol-set': el => setVol(+el.dataset.v),
+    mode: () => { draft.mode = modeOf() === 'water' ? 'cup' : 'water'; setVol(draft.ml, true); },
     'ratio-reset': () => { draft.ratio = null; brewOut(); },
-    start: () => { const p = plan(), d = newBrew(p); B.rate.openTimer({ bean: p.bean, method: p.method, doseG: p.doseG, waterG: p.waterG, steps: p.steps, draft: d }); },
+    start: () => { const p = plan(), d = newBrew(p); haptic(6); B.rate.openTimer({ bean: p.bean, method: p.method, doseG: p.doseG, waterG: p.waterG, steps: p.steps, draft: d }); },
     log: () => A.rate(newBrew(plan()), true),
     'add-bag': () => B.rate.openBeanForm(null),
     'open-brew': el => A.rate(state.brews.find(b => b.id === el.dataset.v), false)
   });
-  function syncVol() { $('#vol').value = draft.ml; $$('[data-act=vol-set]').forEach(b => b.setAttribute('aria-pressed', pr(+b.dataset.v === draft.ml))); brewOut(); }
 
   /* ---------- Shelf and bag detail ---------- */
   function shelfView() {
-    if (!state.beans.length) return welcome;
+    if (!state.beans.length) return html`<h1 class="title">Shelf</h1>${emptyBlock('mug', 'Your shelf is empty. Add the bag you\u2019re drinking now.', html`<button class="btn primary" data-act="add-bag">Add a bag</button><button class="btn" data-act="load-sample">Try sample data</button>`)}`;
     const q = A.ui.shelf.q.toLowerCase(), hit = b => !q || [b.name, b.roaster, b.country, b.process, b.region].join(' ').toLowerCase().includes(q);
-    const card = b => html`<a class="bag" href="#/bean/${b.id}">${photoBox(b)}<div class="meta"><span class="small muted">${b.roaster}</span><b>${b.favourite ? html`<span class="fav">♥</span> ` : ''}${b.name}</b>${b.status === 'finished' ? html`<span class="small muted">Finished</span>` : cueHtml(b)}</div></a>`;
     const act = active().filter(hit), fin = state.beans.filter(b => b.status === 'finished' && hit(b));
-    return html`<div class="row spread"><h2 class="page-h">Shelf</h2><button class="btn primary sm" data-act="add-bag">${icon('plus')} Add bag</button></div>
-      <input type="search" class="search" id="shelf-q" placeholder="Search bags" aria-label="Search bags" value="${A.ui.shelf.q}">
-      ${act.length ? html`<div class="shelf">${act.map(card)}</div>` : html`<p class="muted">${q ? 'No bags match.' : 'No active bags.'}</p>`}
-      ${fin.length ? html`<details class="fold section" ${q ? raw('open') : ''}><summary>Finished (${fin.length})</summary><div class="shelf" style="margin-top:12px">${fin.map(card)}</div></details>` : ''}`;
+    const tile = b => { const d = days(b), ph = b.photoIds && b.photoIds[0];
+      return html`<a class="tile ${U.pat(U.bagPat(b))}" href="#/bean/${b.id}" ${ph ? raw('data-photo="' + ph + '" data-kind="thumb"') : ''}>
+        <span class="t-top"><span class="plate lbl">${b.roaster || ''}</span>${b.favourite ? html`<span class="fav">${icon('heart')}</span>` : ''}</span>
+        <span class="t-mid"><span class="plate t-origin">${b.country || b.name}</span><span class="plate t-sub">${[b.region, b.process].filter(Boolean).join(' · ') || (b.country ? b.name : '')}</span></span>
+        <span class="t-bot">${d != null ? html`<span class="plate t-days"><span class="n">${d}</span><span class="lbl">DAYS</span></span>${U.fiveDots(U.freshLevel(d), 'Freshness ' + U.freshLevel(d) + ' out of 5')}` : html`<span class="lbl">NO ROAST DATE</span>`}</span></a>`; };
+    return html`<div class="rowline"><h1 class="title">Shelf</h1></div>
+      <input type="search" class="search" id="shelf-q" placeholder="SEARCH BAGS" aria-label="Search bags" value="${A.ui.shelf.q}">
+      ${act.length ? html`<div class="shelf">${act.map(tile)}</div>` : html`<p class="muted">${q ? 'No bags match.' : 'No active bags. Add one with the plus button.'}</p>`}
+      ${fin.length ? html`<section class="sec"><div class="lbl">FINISHED</div><div class="list">${fin.map(b => html`<a class="finrow" href="#/bean/${b.id}">${sq(b)}<span class="ct"><b>${b.name}</b><span class="lbl">${b.roaster || ''}</span></span>${icon('chev')}</a>`)}</div></section>` : ''}
+      <button class="fab" data-act="add-bag" aria-label="Add a bag">${icon('plus')}</button>`;
   }
+  const kvRow = (k, v) => html`<div class="kv"><span class="lbl">${k}</span><span>${v}</span></div>`;
+  const textSec = (label, title, body, href) => html`<section class="sec"><div class="lbl">${label}</div><h3 class="h3">${title}</h3><p class="prose-p">${body}</p>${href ? html`<a class="tbtn" href="${href}">Read more</a>` : ''}</section>`;
   function beanView(id) {
-    const bean = beanOf(id); if (!bean) return html`<a class="back" href="#/shelf">${icon('back')} Shelf</a><p>That bag is gone.</p>`;
+    const bean = beanOf(id); if (!bean) return emptyBlock('cup', 'That bag is gone.', html`<a class="btn primary" href="#/shelf">Back to the shelf</a>`);
     const st = I().beanStats(bean, state.brews), kb = KB(), o = kb.origins[bean.country], pro = kb.processes[bean.process];
     const fr = C().freshness(bean), b = st.best, bg = b && b.grind;
     const sg = bean.shopGrind ? C().shopText(bean.shopGrind) : '';
     const facts = [['Origin', [bean.country, bean.region].filter(Boolean).join(', ')], ['Producer', bean.producer], ['Station', bean.station], ['Varieties', (bean.varieties || []).join(', ')], ['Process', bean.process], ['Altitude', bean.altitudeM ? bean.altitudeM + ' m' : ''],
       ['Roast', (kb.roastLevels[bean.roastLevel] || {}).label], ['Roasted', bean.roastDate], ['Opened', bean.openedDate], ['Ground', sg ? 'At the café: ' + sg : ''], ['Bought', [bean.boughtFrom, bean.price ? '$' + bean.price : ''].filter(Boolean).join(', ')]].filter(f => f[1]);
     const hasPhoto = bean.photoIds && bean.photoIds.length;
-    return html`<a class="back" href="#/shelf">${icon('back')} Shelf</a>
-      <div class="gallery" aria-label="Photos">${hasPhoto ? bean.photoIds.map(p => html`<div data-photo="${p}" data-kind="full" role="img" aria-label="Photo of the bag"></div>`) : html`<div style="${B.ui.swatch(bean)}">${bean.country}</div>`}</div>
-      <div class="row spread" style="margin-top:16px"><div class="grow"><div class="eyebrow">${bean.roaster}</div><h2 class="page-h" style="margin:2px 0">${bean.name}</h2></div><button class="iconbtn" data-act="bean-fav" data-v="${bean.id}" aria-pressed="${pr(bean.favourite)}" aria-label="Favourite" style="color:${bean.favourite ? 'var(--accent)' : 'var(--muted)'}">${icon('heart')}</button></div>
-      <div class="chips" style="margin:8px 0 16px">${(bean.bagNotes || []).map(n => html`<span class="chip" style="cursor:default"><span class="sw" style="background:${I().familyOf(n).color}"></span>${n}</span>`)}</div>
-      <div class="card"><div class="stat4" style="grid-template-columns:repeat(3,1fr)"><div><b>${fr ? fr.days : '-'}</b><span>days off roast</span></div><div><b>${st.remaining != null ? '≈' + st.remaining : '-'}</b><span>g left</span></div><div><b>${st.cups}</b><span>${st.cups === 1 ? 'cup' : 'cups'}</span></div></div>${fr ? html`<p style="text-align:center;margin:12px 0 0">${cueHtml(bean)}</p>` : ''}</div>
-      <section class="section"><h2>Profile</h2><div class="card"><dl class="kv">${facts.map(f => html`<dt>${f[0]}</dt><dd>${f[1]}</dd>`)}</dl></div></section>
-      ${b ? html`<section class="section"><h2>Best cup so far</h2><div class="card good"><div class="row spread"><b>${b.rating}★ ${mLabel(b.method)}</b><span class="muted small">${B.ui.shortDate(b.at)}</span></div><p style="margin:8px 0 0">${b.doseG} g to ${b.waterG} g (1:${b.ratio}), ${b.tempC} °C${bg ? ', ' + (bg.source === 'home' && bg.setting != null ? bg.setting + ' on ' + bg.grinder : (bg.descriptor || 'setting ' + bg.setting)) : ''}${(b.timing.totalS) ? ', ' + C().fmtTime(b.timing.totalS) : ''}${b.timing.bloomS ? ', bloom ' + b.timing.bloomS + ' s' : ''}.</p>${st.hit != null ? html`<p class="muted small" style="margin:8px 0 0">You find about ${st.hit}% of the bag notes in this coffee.</p>` : ''}</div></section>` : ''}
-      ${o || pro || (bean.varieties || []).some(v => kb.varieties[v]) ? html`<section class="section"><h2>About this coffee</h2><div class="stack">
-        ${o ? html`<a class="card art" href="#/learn/o/${encodeURIComponent(bean.country)}"><div class="k">${bean.country}</div><p style="margin:4px 0 0">${o.primer}</p></a>` : ''}
-        ${pro ? html`<a class="card art" href="#/learn/p/${encodeURIComponent(bean.process)}"><div class="k">${bean.process}</div><p style="margin:4px 0 0">${pro.cupEffect} ${pro.brewTip}</p></a>` : ''}
-        ${(bean.varieties || []).filter(v => kb.varieties[v]).map(v => html`<div class="card"><div class="k" style="font-size:12px;color:var(--accent);font-weight:600;letter-spacing:.08em;text-transform:uppercase">${v}</div><p style="margin:4px 0 0">${kb.varieties[v].summary} ${kb.varieties[v].cup}</p></div>`)}</div></section>` : ''}
-      <section class="section"><h2>Cups (${st.cups})</h2>${st.brews.length ? st.brews.map(x => entry(x, false)) : html`<p class="muted">No cups yet.</p>`}</section>
-      <div class="stack" style="margin-top:24px"><button class="btn primary block" data-act="brew-this" data-v="${bean.id}">Brew this</button><button class="btn block" data-act="bean-note" data-v="${bean.id}">${icon('mail')} Write to the roaster</button>
+    const rated = st.brews.filter(x => x.rating != null).slice().sort((a, c) => a.at - c.at);
+    const t0 = rated.length ? rated[0].at : 0, t1 = rated.length ? rated[rated.length - 1].at : 1;
+    const dfmt = v => U.shortDate(v);
+    return html`<div class="bhero${hasPhoto ? ' photo' : ''}">
+        ${hasPhoto ? html`<div class="gallery" id="gallery" aria-label="Photos">${bean.photoIds.map(p => html`<div class="gph pat p${U.bagPat(bean)}" data-photo="${p}" data-kind="full" role="img" aria-label="Photo of the bag, dithered"></div>`)}</div><button class="orig" data-act="orig" aria-pressed="false">Original</button>` : html`<span class="bgpat ${U.pat(U.bagPat(bean))}" aria-hidden="true"></span><span class="plate bh-origin">${bean.country}</span>`}
+        <button class="iconbtn favbtn" data-act="bean-fav" data-v="${bean.id}" aria-pressed="${pr(bean.favourite)}" aria-label="Favourite">${icon('heart')}</button>
+        <div class="bh-name"><span class="lbl">${bean.roaster} · ${U.PATNAMES[U.bagPat(bean)]}</span><h1 class="title">${bean.name}</h1></div></div>
+      <div class="stats"><div><span class="doto">${fr ? fr.days : '-'}</span><span class="lbl">Days off roast</span></div><div><span class="doto">${st.remaining != null ? st.remaining : '-'}</span><span class="lbl">G left</span></div><div><span class="doto">${st.cups}</span><span class="lbl">${st.cups === 1 ? 'Cup' : 'Cups'}</span></div></div>
+      ${fr ? html`<div class="fresh"><div class="lbl">FRESHNESS</div>${U.freshMeter(fr.days)}<div class="legend"><span class="key win"></span><span class="small">Peak window 7 to 30 days</span><span class="key now"></span><span class="small">Today</span></div></div>` : html`<p class="muted small">Add a roast date to track freshness.</p>`}
+      ${(bean.bagNotes || []).length ? html`<div class="chips" aria-label="Bag notes">${bean.bagNotes.map(n => html`<span class="chip f static"><i class="${U.pat(U.notePat(n))}"></i>${n}</span>`)}</div>` : ''}
+      <section class="sec"><div class="lbl">PROFILE</div><div class="kvs">${facts.map(f => kvRow(f[0], f[1]))}</div></section>
+      ${b ? html`<section class="sec"><div class="lbl">BEST CUP SO FAR</div><div class="best"><div class="best-h">${U.ratingDots(b.rating)}<span class="doto-s">${b.rating}</span><span class="lbl">${mLabel(b.method)} · ${U.shortDate(b.at)}</span></div>
+        <div class="data">${b.doseG} G → ${b.waterG} G · 1:${r1(b.ratio)} · ${b.tempC} °C${(b.timing.totalS) ? ' · ' + C().fmtTime(b.timing.totalS) : ''}${b.timing.bloomS ? ' · BLOOM ' + b.timing.bloomS + ' S' : ''}</div>
+        ${bg ? html`<p class="small muted">${bg.source === 'home' && bg.setting != null ? bg.setting + ' on ' + bg.grinder : (bg.descriptor || 'Setting ' + bg.setting)}</p>` : ''}</div></section>` : ''}
+      <section class="sec"><div class="lbl">YOUR CUPS · ${st.cups}</div>
+        ${rated.length >= 2 ? html`<p class="takeaway">${st.avg ? 'Averaging ' + r1(st.avg) + ' out of 5 across ' + rated.length + ' rated cups.' : ''}</p>${U.dotPlot({ points: rated.map((x, i) => ({ x: x.at, y: x.rating, last: i === rated.length - 1 })), fmt: dfmt, xmin: t0 - 864e5, xmax: t1 + 864e5, title: 'Ratings over time', desc: 'Each dot is a cup of this bag. Your latest cup is red. Average ' + (st.avg ? r1(st.avg) : 'unknown') + ' out of 5.', h: 130, xticks: 3 })}` : ''}
+        ${st.brews.length ? html`<div class="list">${st.brews.map(x => entry(x, { date: true, noBean: true }))}</div>` : html`<p class="muted">No cups yet. Brew this bag to start the story.</p>`}</section>
+      ${st.hit != null ? html`<section class="sec"><div class="lbl">NOTE HIT RATE</div><div class="hitrow">${U.ring({ value: st.hit / 100, text: st.hit + '%', label: 'Found', red: true })}<p>You find about ${st.hit}% of the notes the roaster lists on this coffee.</p></div></section>` : ''}
+      ${o ? textSec('ORIGIN · ' + bean.country.toUpperCase(), bean.country, o.primer, '#/learn/o/' + encodeURIComponent(bean.country)) : ''}
+      ${pro ? textSec('PROCESS', bean.process, pro.cupEffect + ' ' + pro.brewTip, '#/learn/p/' + encodeURIComponent(bean.process)) : ''}
+      ${(bean.varieties || []).filter(v => kb.varieties[v]).map(v => textSec('VARIETY', v, kb.varieties[v].summary + ' ' + kb.varieties[v].cup))}
+      <div class="stack acts"><button class="btn primary block" data-act="brew-this" data-v="${bean.id}">${icon('play')} Brew this</button><button class="btn block" data-act="bean-note" data-v="${bean.id}">${icon('mail')} Write to the roaster</button>
         <div class="grid2"><button class="btn" data-act="bean-edit" data-v="${bean.id}">${icon('edit')} Edit</button><button class="btn" data-act="bean-finish" data-v="${bean.id}">${bean.status === 'finished' ? 'Reopen bag' : 'Mark finished'}</button></div>
-        <button class="btn quiet danger block" data-act="bean-delete" data-v="${bean.id}">Delete this bag</button></div>`;
+        <button class="btn block" data-act="bean-fav" data-v="${bean.id}" aria-pressed="${pr(bean.favourite)}">${icon('heart')} ${bean.favourite ? 'Favourite' : 'Make a favourite'}</button>
+        <button class="tbtn danger" data-act="bean-delete" data-v="${bean.id}">Delete this bag</button></div>`;
   }
   Object.assign(B.acts, {
     'bean-edit': el => B.rate.openBeanForm(beanOf(el.dataset.v)),
     'bean-note': el => B.openRoasterNote(beanOf(el.dataset.v)),
-    'brew-this': el => { draft.beanId = el.dataset.v; saveDraft(); location.hash = '#/'; },
+    'brew-this': el => { draft.beanId = el.dataset.v; draft.ratio = null; saveDraft(); location.hash = '#/'; },
     'bean-fav': async el => { const b = beanOf(el.dataset.v); b.favourite = !b.favourite; b.updatedAt = Date.now(); await db.put('beans', b); A.rerender(); },
     'bean-finish': async el => { const b = beanOf(el.dataset.v); b.status = b.status === 'finished' ? 'active' : 'finished'; b.updatedAt = Date.now(); await db.put('beans', b); toast(b.status === 'finished' ? 'Marked finished.' : 'Back on the shelf.'); A.rerender(); },
     'bean-delete': async el => { const b = beanOf(el.dataset.v); if (await B.ui.confirm({ title: 'Delete ' + b.name + '?', text: 'This also deletes its cups and photos. It cannot be undone.', ok: 'Delete' })) { await A.deleteBean(b.id); location.hash = '#/shelf'; } }
@@ -162,15 +317,19 @@
 
   /* ---------- Journal ---------- */
   function journalView() {
-    if (!state.brews.length) return html`<h2 class="page-h">Journal</h2><div class="empty"><p class="muted">Your cups will collect here, newest first.</p><a class="btn primary" href="#/">Brew something</a></div>`;
+    if (!state.brews.length) return html`<h1 class="title">Journal</h1>${emptyBlock('mug', 'No cups logged yet. Your first brew starts on the Brew tab.', html`<a class="btn primary" href="#/">Start a brew</a>`)}`;
     const f = A.ui.journal, list = state.brews.filter(b => (!f.method || b.method === f.method) && (!f.bean || b.beanId === f.bean)).sort((a, b) => b.at - a.at);
+    const usedBeans = state.beans.filter(b => state.brews.some(x => x.beanId === b.id));
     let day = '';
-    return html`<h2 class="page-h">Journal</h2>
-      <div class="chips scroll" role="group" aria-label="Filter by method"><button class="chip" data-act="j-method" data-v="" aria-pressed="${pr(!f.method)}">All</button>${Object.entries(KB().methods).map(([k, v]) => html`<button class="chip" data-act="j-method" data-v="${k}" aria-pressed="${pr(f.method === k)}">${v.label}</button>`)}</div>
-      <label class="field" style="margin-top:8px"><span class="sr">Bag</span><select id="j-bean"><option value="">All bags</option>${state.beans.map(b => html`<option value="${b.id}" ${f.bean === b.id ? raw('selected') : ''}>${b.name}</option>`)}</select></label>
-      ${list.length ? list.map(b => { const k = B.ui.dayLabel(b.at), head = k !== day ? html`<div class="day">${k}</div>` : ''; day = k; return html`${head}${entry(b, true)}`; }) : html`<p class="muted">Nothing matches those filters.</p>`}`;
+    return html`<h1 class="title">Journal</h1>
+      <div class="chips scroll filters" role="group" aria-label="Filters"><button class="chip" data-act="j-all" aria-pressed="${pr(!f.method && !f.bean)}">All</button>${Object.entries(KB().methods).map(([k, v]) => html`<button class="chip" data-act="j-method" data-v="${k}" aria-pressed="${pr(f.method === k)}">${v.label}</button>`)}<span class="vr" aria-hidden="true"></span>${usedBeans.map(b => html`<button class="chip f" data-act="j-bean" data-v="${b.id}" aria-pressed="${pr(f.bean === b.id)}"><i class="${U.pat(U.bagPat(b))}"></i>${b.name}</button>`)}</div>
+      ${list.length ? html`<div class="jlist">${list.map(b => { const k = U.monoDay(b.at), head = k !== day ? html`<div class="day lbl">${k}</div>` : ''; day = k; return html`${head}${entry(b)}`; })}</div>` : html`<p class="muted">Nothing matches those filters.</p>`}`;
   }
-  B.acts['j-method'] = el => { A.ui.journal.method = el.dataset.v; A.rerender(); };
+  Object.assign(B.acts, {
+    'j-method': el => { A.ui.journal.method = A.ui.journal.method === el.dataset.v ? '' : el.dataset.v; A.rerender(); },
+    'j-bean': el => { A.ui.journal.bean = A.ui.journal.bean === el.dataset.v ? '' : el.dataset.v; A.rerender(); },
+    'j-all': () => { A.ui.journal.method = ''; A.ui.journal.bean = ''; A.rerender(); }
+  });
 
   /* ---------- Settings ---------- */
   let installEvt = null;
@@ -178,27 +337,30 @@
   const bytes = n => (n == null ? 'unknown' : n > 1e6 ? (n / 1e6).toFixed(1) + ' MB' : Math.round(n / 1e3) + ' kB');
   function settingsView() {
     const s = state.settings, theme = db.ls.get('theme', 'auto'), hasSample = state.beans.some(b => b.sample) || state.brews.some(b => b.sample);
-    return html`<a class="back" href="#/">${icon('back')} Back</a><h2 class="page-h">Settings</h2>
-      <section class="section"><h2>Appearance</h2><div class="seg" role="group" aria-label="Theme">${[['auto', 'Auto'], ['light', 'Light'], ['dark', 'Dark']].map(([k, l]) => html`<button data-act="theme" data-v="${k}" aria-pressed="${pr(theme === k)}">${l}</button>`)}</div></section>
-      <section class="section"><h2>Brew defaults</h2><div class="seg" role="group" aria-label="Volume means" style="margin-bottom:12px"><button data-act="set-mode" data-v="water" aria-pressed="${pr(s.volumeMode === 'water')}">Volume is water</button><button data-act="set-mode" data-v="cup" aria-pressed="${pr(s.volumeMode === 'cup')}">Volume is the cup</button></div>
-        <div class="card stack">${Object.entries(KB().methods).map(([k, m]) => html`<div><div class="label">${m.label}</div><div class="grid2"><label class="field" style="margin:0"><span class="small">Ratio 1:</span><input type="number" step="0.1" inputmode="decimal" data-set="methods.${k}.ratio" placeholder="${C().n(m.ratio, 16.7)}" value="${s.methods[k].ratio == null ? '' : s.methods[k].ratio}"></label><label class="field" style="margin:0"><span class="small">Temp °C</span><input type="number" inputmode="numeric" data-set="methods.${k}.tempC" placeholder="${C().n(m.tempC, 94)}" value="${s.methods[k].tempC == null ? '' : s.methods[k].tempC}"></label></div></div>`)}<p class="muted small" style="margin:0">Roast level adjusts these for each bag.</p></div></section>
-      <section class="section"><h2>Your roasters</h2><div class="card"><div class="list">${s.roasters.map((r, i) => html`<div class="row" style="padding:6px 0"><div class="grow"><b>${r.name}</b><div class="muted small">${r.city}</div></div><button class="iconbtn" data-act="roaster-del" data-v="${i}" aria-label="Remove ${r.name}">${icon('close')}</button></div>`)}</div>
-        <div class="grid2" style="margin-top:12px"><input type="text" id="rs-name" placeholder="Roaster" aria-label="Roaster name"><input type="text" id="rs-city" placeholder="City" aria-label="City"></div><button class="btn block" data-act="roaster-add" style="margin-top:8px">Add roaster</button></div></section>
-      <section class="section"><details class="card"><summary style="cursor:pointer;min-height:28px"><b>Home grinder</b> <span class="muted small">optional</span></summary>
-        <p class="muted small">Bloom assumes the café grinds your beans. If you ever grind at home, pick your grinder and it will turn suggestions into clicks.</p>
+    return html`<h1 class="title">Settings</h1>
+      <section class="sec"><div class="lbl">APPEARANCE</div><div class="seg three" role="group" aria-label="Theme">${[['auto', 'Auto'], ['light', 'Light'], ['dark', 'Dark']].map(([k, l]) => html`<button data-act="theme" data-v="${k}" aria-pressed="${pr(theme === k)}"><span>${l}</span></button>`)}</div></section>
+      <section class="sec"><div class="lbl">BREW DEFAULTS</div>
+        <div class="setrow"><span id="sw-l"><b>Volume is the coffee in the cup</b><span class="small muted">Off means the volume is the water you pour.</span></span><button class="switch" role="switch" aria-checked="${pr(s.volumeMode === 'cup')}" aria-labelledby="sw-l" data-act="set-mode" data-v="${s.volumeMode === 'cup' ? 'water' : 'cup'}"><i></i></button></div>
+        ${Object.entries(KB().methods).map(([k, m]) => html`<div class="setrow two"><span class="lbl">${m.label}</span><label class="mini"><span class="lbl">Ratio 1:</span><input type="number" step="0.1" inputmode="decimal" data-set="methods.${k}.ratio" placeholder="${C().n(m.ratio, 16.7)}" value="${s.methods[k].ratio == null ? '' : s.methods[k].ratio}"></label><label class="mini"><span class="lbl">Temp °C</span><input type="number" inputmode="numeric" data-set="methods.${k}.tempC" placeholder="${C().n(m.tempC, 94)}" value="${s.methods[k].tempC == null ? '' : s.methods[k].tempC}"></label></div>`)}
+        <p class="small muted">Roast level adjusts these for each bag.</p></section>
+      <section class="sec"><div class="lbl">YOUR ROASTERS</div>${s.roasters.map((r, i) => html`<div class="setrow"><span><b>${r.name}</b><span class="small muted">${r.city}</span></span><button class="iconbtn" data-act="roaster-del" data-v="${i}" aria-label="Remove ${r.name}">${icon('close')}</button></div>`)}
+        <div class="grid2 addrow"><input type="text" id="rs-name" placeholder="Roaster" aria-label="Roaster name"><input type="text" id="rs-city" placeholder="City" aria-label="City"></div><button class="btn block" data-act="roaster-add">Add roaster</button></section>
+      <section class="sec"><details class="disc"><summary><span class="lbl">HOME GRINDER · OPTIONAL</span>${icon('down')}</summary>
+        <p class="small muted">Bloom assumes the café grinds your beans. If you ever grind at home, pick your grinder and it will turn suggestions into clicks.</p>
         <label class="field"><span>Default grinder</span><select data-set="defaultGrinder">${s.grinders.map(g => html`<option ${g.name === s.defaultGrinder ? raw('selected') : ''}>${g.name}</option>`)}</select></label>
-        ${s.grinders.map((g, i) => html`<div class="grid3" style="align-items:end"><label class="field"><span class="small">${g.name}</span><input type="text" value="${g.name}" data-g="${i}.name" aria-label="Name"></label><label class="field"><span class="small">Finest</span><input type="number" value="${g.min}" data-g="${i}.min"></label><label class="field"><span class="small">Coarsest</span><input type="number" value="${g.max}" data-g="${i}.max"></label></div>`)}
+        ${s.grinders.map((g, i) => html`<div class="grid3" style="align-items:end"><label class="field"><span>Name</span><input type="text" value="${g.name}" data-g="${i}.name" aria-label="Name"></label><label class="field"><span>Finest</span><input type="number" value="${g.min}" data-g="${i}.min"></label><label class="field"><span>Coarsest</span><input type="number" value="${g.max}" data-g="${i}.max"></label></div>`)}
         <button class="btn sm" data-act="grinder-add">Add a grinder</button></details></section>
-      <section class="section"><h2>Your data</h2><div class="card stack"><p class="muted" style="margin:0">Everything lives on this device. <span id="store-info">Checking storage.</span></p>
+      <section class="sec"><div class="lbl">YOUR DATA</div><p class="small muted">Everything lives on this device.</p><div id="store-meter"></div><p class="small muted" id="store-info">Checking storage.</p>
         <div class="grid2"><button class="btn" data-act="export" data-v="photos">Export with photos</button><button class="btn" data-act="export" data-v="plain">Export without photos</button></div>
-        <button class="btn" data-act="export-csv">Export brews as CSV</button><button class="btn" data-act="import">Import a Bloom file</button><input type="file" id="import-file" accept="application/json,.json" hidden></div></section>
-      <section class="section"><h2>Install</h2><div class="card">${installEvt ? html`<button class="btn primary block" data-act="install">Install Bloom</button>` : html`<p class="muted" style="margin:0">Use your browser menu and choose Add to Home screen or Install app. It works offline once installed.</p>`}</div></section>
-      <section class="section"><h2>Sample notebook</h2><div class="card stack"><p class="muted" style="margin:0">Illustrative bags and cups so you can see every screen working. Clearly marked, easy to remove.</p>${hasSample ? html`<button class="btn" data-act="remove-sample">Remove sample data</button>` : html`<button class="btn" data-act="load-sample">Load sample notebook</button>`}</div></section>
-      <section class="section"><h2>Danger zone</h2><button class="btn danger block" data-act="erase">Erase everything</button></section>
-      <p class="muted small" style="text-align:center;margin-top:32px">A notebook for curious brewers. Your data stays on this device.</p>`;
+        <div class="stack"><button class="btn block" data-act="export-csv">Export brews as CSV</button><button class="btn block" data-act="import">Import a Bloom file</button></div><input type="file" id="import-file" accept="application/json,.json" hidden></section>
+      <section class="sec"><div class="lbl">INSTALL</div>${installEvt ? html`<button class="btn primary block" data-act="install">Install Bloom</button>` : html`<p class="small muted">Use your browser menu and choose Add to Home screen or Install app. It works offline once installed.</p>`}</section>
+      <section class="sec"><div class="lbl">SAMPLE NOTEBOOK</div><p class="small muted">Illustrative bags and cups so you can see every screen working. Clearly marked, easy to remove.</p>${hasSample ? html`<button class="btn block" data-act="remove-sample">Remove sample data</button>` : html`<button class="btn block" data-act="load-sample">Load sample notebook</button>`}</section>
+      <section class="sec"><div class="lbl">DANGER ZONE</div><button class="btn danger block" data-act="erase">Erase everything</button></section>
+      <p class="muted small foot">A notebook for curious brewers. Your data stays on this device.</p>`;
   }
   async function afterSettings() {
     const i = await db.storageInfo(), el = $('#store-info'); if (!el) return;
+    if (i.usage != null && i.quota) { const f = Math.min(1, Math.max(i.usage / i.quota, 0.02)); set($('#store-meter'), U.dotRow(30, k => (k < Math.round(f * 30) ? 'on' : 'off'), 'Storage used: ' + bytes(i.usage) + ' of ' + bytes(i.quota), { r: 3 })); }
     el.textContent = i.usage != null ? 'Using ' + bytes(i.usage) + ' of ' + bytes(i.quota) + '. Storage is ' + (i.persisted ? 'protected from automatic clean-up.' : 'not yet marked persistent; it will be after you save a bag or cup.') : 'Storage size is not reported by this browser.';
   }
   const csvCell = v => { const t = String(v == null ? '' : v); return /[",\n]/.test(t) ? '"' + t.replace(/"/g, '""') + '"' : t; };
@@ -234,18 +396,27 @@
   /* ---------- router ---------- */
   const TABS = [['', 'Brew', 'brew'], ['shelf', 'Shelf', 'shelf'], ['journal', 'Journal', 'journal'], ['insights', 'Insights', 'insights'], ['learn', 'Learn', 'learn']];
   let current = { name: '' };
+  function topbar(name, parts) {
+    let back = null, label = '';
+    if (name === 'bean') { back = '#/shelf'; label = 'Bag'; }
+    else if (name === 'settings') { back = '#/'; label = 'Settings'; }
+    else if (name === 'learn' && parts.length) { back = parts[0] === 'o' ? '#/learn/origins' : parts[0] === 'p' ? '#/learn/processes' : '#/learn'; label = parts[0] === 'a' ? 'Article' : 'Learn'; }
+    set($('#topbar'), html`${back ? html`<a class="iconbtn" href="${back}" aria-label="Back">${icon('back')}</a><span class="lbl bar-label">${label}</span>` : html`<span class="wordmark">BLOOM</span>`}<span class="grow"></span><a class="iconbtn" id="gear" href="#/settings" aria-label="Settings">${icon('gear')}</a>`);
+  }
   function render(keepScroll) {
     const parts = location.hash.replace(/^#\/?/, '').split('/').filter(Boolean).map(decodeURIComponent), name = parts[0] || '';
     if (name === 'add') { history.replaceState(null, '', '#/shelf'); route(); B.rate.openBeanForm(null); return; }
     const y = window.scrollY, main = $('#main');
     B.ui.release(scope);
     const views = { '': brewView, shelf: shelfView, journal: journalView, insights: B.views.insights, learn: () => B.views.learn(parts.slice(1)), bean: () => beanView(parts[1]), settings: settingsView };
+    topbar(name, parts.slice(1));
+    main.dataset.screen = views[name] ? name || 'brew' : 'brew';
     set(main, (views[name] || brewView)());
     const tab = ['bean'].includes(name) ? 'shelf' : name;
     $$('.tab').forEach(t => t.setAttribute('aria-current', t.dataset.tab === tab ? 'page' : 'false'));
     $('#app').classList.toggle('wide', name === 'insights');
     B.ui.lazy(main, scope);
-    if (name === '') { if (state.beans.length && active().length) brewOut(); }
+    if (!name) { bindDial(main); brewOut(); }
     if (name === 'settings') afterSettings();
     if (keepScroll) window.scrollTo(0, y); else if (name !== current.name || parts.join('/') !== current.path) window.scrollTo(0, 0);
     current = { name, path: parts.join('/') };
@@ -260,16 +431,16 @@
     if (el.closest('.sheet')) return; // sheets handle their own buttons
     B.acts[el.dataset.act](el, e);
   });
+  document.addEventListener('detent', e => {
+    if (e.detail.key === 'strength') { draft.ratio = RATIOS[e.detail.index]; brewOut(); }
+  });
   document.addEventListener('input', e => {
     const t = e.target;
-    if (t.id === 'vol') { draft.ml = Math.max(50, Math.min(2000, +t.value || 0)); $$('[data-act=vol-set]').forEach(b => b.setAttribute('aria-pressed', pr(+b.dataset.v === draft.ml))); if (draft.ml >= 50) brewOut(); }
-    else if (t.id === 'strength') { draft.ratio = Math.round((19 - t.value / 10) * 10) / 10; brewOut(); }
-    else if (t.id === 'shelf-q') { A.ui.shelf.q = t.value; const pos = t.selectionStart; render(true); const n = $('#shelf-q'); n.focus(); n.setSelectionRange(pos, pos); }
+    if (t.id === 'shelf-q') { A.ui.shelf.q = t.value; const pos = t.selectionStart; render(true); const n = $('#shelf-q'); n.focus(); n.setSelectionRange(pos, pos); }
   });
   document.addEventListener('change', async e => {
     const t = e.target;
     if (t.id === 'brewer') { draft.brewer = t.value; saveDraft(); }
-    else if (t.id === 'j-bean') { A.ui.journal.bean = t.value; A.rerender(); }
     else if (t.dataset.set) {
       const path = t.dataset.set.split('.'), s = db.settings.get();
       if (path.length === 1) s[path[0]] = t.value; else s.methods[path[1]][path[2]] = t.value === '' ? null : +t.value;
@@ -285,10 +456,9 @@
 
   /* ---------- boot ---------- */
   async function boot() {
-    set($('#gear'), icon('gear'));
     set($('#tabs'), html`${TABS.map(([h, l, k]) => html`<a class="tab" data-tab="${k}" href="#/${h}">${icon(k)}<span>${l}</span></a>`)}`);
     applyTheme(db.ls.get('theme', 'auto'));
-    try { await load(); } catch (e) { set($('#main'), html`<div class="empty"><h2>Storage is unavailable</h2><p class="muted">Bloom needs browser storage to keep your notebook. Try a normal (not private) window.</p></div>`); return; }
+    try { await load(); } catch (e) { set($('#main'), emptyBlock('cup', 'Bloom needs browser storage to keep your notebook. Try a normal (not private) window.', '')); return; }
     window.addEventListener('hashchange', route);
     route();
     if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js').catch(() => {});

@@ -1,41 +1,38 @@
-/* Bloom: guided timer, rating sheet with diagnosis card, and the add/edit bag sheet. */
+/* Bloom: guided timer, rating sheet with extraction-map diagnosis, and the add/edit bag sheet. */
 (function () {
   'use strict';
   const B = (window.Bloom = window.Bloom || {});
-  const { html, raw, icon, set, esc, $, $$, sheet, toast } = B.ui;
-  const C = () => B.calc, I = () => B.insights, A = () => B.app, KB = () => window.KB;
+  const { html, raw, icon, set, esc, $, $$, sheet, toast, haptic } = B.ui;
+  const C = () => B.calc, I = () => B.insights, A = () => B.app, KB = () => window.KB, U = B.ui;
   const clone = o => JSON.parse(JSON.stringify(o));
   const setPath = (o, path, v) => { const k = path.split('.'); const last = k.pop(); k.reduce((a, x) => (a[x] = a[x] || {}), o)[last] = v; };
   const num = v => (v === '' || v == null || isNaN(+v) ? null : +v);
   const mLabel = m => KB().methods[m].label;
 
-  /* ---------- stars with half steps ---------- */
-  const STAR = '20,3 25,14 37,15.5 28,24 30.5,36 20,30 9.5,36 12,24 3,15.5 15,14';
-  function starsHtml(v) {
-    return html`<div class="stars" role="slider" tabindex="0" aria-label="Rating" aria-valuemin="0.5" aria-valuemax="5" aria-valuenow="${v || 0}" aria-valuetext="${v ? v + ' stars' : 'No rating yet'}">${[1, 2, 3, 4, 5].map(i => {
-      const fill = v >= i ? 1 : v >= i - 0.5 ? 0.5 : 0;
-      return html`<button type="button" tabindex="-1" data-star="${i}" aria-hidden="true"><svg viewBox="0 0 40 40"><defs><linearGradient id="hs${i}"><stop offset="50%" stop-color="var(--accent)"/><stop offset="50%" stop-color="transparent"/></linearGradient></defs><polygon class="${fill ? '' : 'star-e'}" points="${STAR}" style="${fill === 1 ? 'fill:var(--accent)' : fill ? 'fill:url(#hs' + i + ');stroke:var(--accent);stroke-width:1.6;stroke-linejoin:round' : ''}"/></svg></button>`;
-    })}</div>`;
+  /* ---------- score: five tactile dots, half steps by tapping the left half ---------- */
+  function scoreHtml(v) {
+    return html`<div class="score" id="r-score"><div class="cups" role="slider" tabindex="0" aria-label="Rating" aria-valuemin="0.5" aria-valuemax="5" aria-valuenow="${v || 0}" aria-valuetext="${v ? v + ' out of 5' : 'No rating yet'}">${[1, 2, 3, 4, 5].map(i => html`<button type="button" tabindex="-1" data-star="${i}" aria-hidden="true" class="${v >= i ? 'full' : v >= i - 0.5 ? 'half' : ''}"><i></i></button>`)}</div><span class="doto sc">${v ? v : '0'}</span></div>`;
   }
 
-  /* ---------- timer ---------- */
+  /* ---------- timer: always the dark palette ---------- */
   function openTimer(plan) {
     const { bean, steps } = plan, tgt = C().targetTotal(plan.method), end = Math.round((tgt[0] + tgt[1]) / 2);
     const miles = steps.filter(s => s.lap);
-    let running = false, started = false, base = 0, t0 = 0, laps = [], wake = null, last = -1, timer = null, discard = false;
+    let running = false, started = false, base = 0, t0 = 0, laps = [], wake = null, last = -1, timer = null, discard = false, lit = -1;
     const clock = () => performance.now();
     const elapsed = () => (running ? base + (clock() - t0) / 1000 : base);
     const prev = i => (i > 0 ? steps[i - 1].toG || 0 : 0);
-    const circ = 2 * Math.PI * 140;
+    const bound = new Set(steps.filter(s => s.atS > 0 && s.atS < end).map(s => Math.round(s.atS / end * 60) % 60));
+    const dots = Array.from({ length: 60 }, (_, i) => { const a = (i / 60) * 2 * Math.PI - Math.PI / 2, red = bound.has(i); return `<circle class="${red ? 'bd' : 'd'}" data-i="${i}" cx="${(150 + 138 * Math.cos(a)).toFixed(1)}" cy="${(150 + 138 * Math.sin(a)).toFixed(1)}" r="${red ? 5 : 3.2}"/>`; }).join('');
 
-    const s = sheet({ title: 'Brew timer', full: true, keep: () => started && !discard, onClose: () => { clearInterval(timer); releaseWake(); },
+    const s = sheet({ title: 'Brew timer', full: true, cls: 'timer-sheet dk', keep: () => started && !discard, onClose: () => { clearInterval(timer); releaseWake(); },
       body: html`<div class="timer">
-        <div class="eyebrow">${bean.name} / ${mLabel(plan.method)} / ${plan.doseG} g to ${plan.waterG} g</div>
-        <div class="ring"><svg viewBox="0 0 300 300" aria-hidden="true"><circle class="trk" cx="150" cy="150" r="140"/><circle class="prg" cx="150" cy="150" r="140" stroke-dasharray="${circ}" stroke-dashoffset="${circ}"/></svg>
-          <div class="clock"><span id="t-clock" role="timer" aria-live="off">0:00</span><small>${plan.method === 'frenchpress' ? 'steep' : 'target'} ${C().fmtTime(tgt[0])} to ${C().fmtTime(tgt[1])}</small></div></div>
-        <div><div class="now" id="t-now"></div><div class="next" id="t-goal" aria-live="polite"></div><div class="next small" id="t-next"></div></div>
-        <div class="btns" id="t-btns"></div>
-        <button class="btn quiet" data-a="manual">Skip the timer and log by hand</button>
+        <div class="lbl t-eye">${bean ? bean.name : 'House recipe'} · ${mLabel(plan.method)} · ${plan.doseG} G → ${plan.waterG} G</div>
+        <div class="tring"><svg viewBox="0 0 300 300" aria-hidden="true">${raw(dots)}</svg>
+          <div class="tclock"><span id="t-clock" class="doto" role="timer" aria-live="off">0:00</span><span class="lbl">${plan.method === 'frenchpress' ? 'Steep' : 'Target'} ${C().fmtTime(tgt[0])} to ${C().fmtTime(tgt[1])}</span></div></div>
+        <div class="tnow"><div class="lbl" id="t-now"></div><div class="tbig" id="t-goal" aria-live="polite"></div><div class="lbl tnext" id="t-next"></div></div>
+        <div class="tbtns" id="t-btns"></div>
+        <button class="tbtn" data-a="manual">Log without timer</button>
       </div>` });
 
     function wakeOn() { try { if (navigator.wakeLock) navigator.wakeLock.request('screen').then(w => { wake = w; }).catch(() => {}); } catch (e) { /* ignore */ } }
@@ -43,20 +40,21 @@
     const stepIdx = e => steps.reduce((a, st, i) => (st.atS <= e ? i : a), 0);
     function buttons() {
       const done = laps.length >= miles.length;
-      const lapBtn = html`<button class="btn primary" data-a="lap" ${done ? raw('disabled') : ''}>${done ? 'All laps recorded' : 'Lap: ' + miles[laps.length].lap}</button>`;
-      set($('#t-btns', s.el), !started ? html`<button class="btn primary" data-a="start">Start</button>`
-        : html`${lapBtn}<button class="btn" data-a="pause">${running ? 'Pause' : 'Resume'}</button><button class="btn ${done ? 'primary' : ''}" data-a="finish">Finish</button>`);
-      if (started) { $('#t-btns', s.el).style.flexWrap = 'wrap'; $('#t-btns .btn', s.el).style.flexBasis = '100%'; }
+      set($('#t-btns', s.el), !started ? html`<span class="tside"></span><button class="lapbtn" data-a="start" aria-label="Start the timer"><span>START</span></button><span class="tside"></span>`
+        : html`<button class="tside tctl" data-a="pause" aria-label="${running ? 'Pause' : 'Resume'}">${icon(running ? 'pause' : 'play')}<span class="lbl">${running ? 'Pause' : 'Resume'}</span></button>
+          <button class="lapbtn" data-a="lap" ${done ? raw('disabled') : ''} aria-label="${done ? 'All laps recorded' : 'Lap: ' + miles[laps.length].lap}"><span>${done ? 'DONE' : 'LAP'}</span></button>
+          <button class="tside tctl ${done ? 'hot' : ''}" data-a="finish" aria-label="Finish">${icon('stop')}<span class="lbl">Finish</span></button>`);
     }
     function paint() {
       const e = elapsed(), i = stepIdx(e), st = steps[i], nx = steps[i + 1];
       $('#t-clock', s.el).textContent = C().fmtTime(e);
-      $('.prg', s.el).style.strokeDashoffset = circ * (1 - Math.min(1, e / end));
-      if (!started) { $('#t-now', s.el).textContent = 'Ready'; $('#t-goal', s.el).textContent = steps[0].label + ' to ' + steps[0].toG + ' g at 0:00'; $('#t-next', s.el).textContent = 'Tap start when the water meets the coffee.'; return; }
+      const n = Math.min(60, Math.floor(e / end * 60));
+      if (n !== lit) { lit = n; $$('circle[data-i]', s.el).forEach(c => c.classList.toggle('on', +c.dataset.i < n)); }
+      if (!started) { $('#t-now', s.el).textContent = 'Ready'; set($('#t-goal', s.el), html`${steps[0].label} to <span class="doto red">${steps[0].toG}</span> g`); $('#t-next', s.el).textContent = 'Tap start when the water meets the coffee.'; return; }
       $('#t-now', s.el).textContent = st.label;
-      $('#t-goal', s.el).textContent = st.toG != null && st.toG > prev(i) ? 'Pour to ' + st.toG + ' g' : st.note;
-      $('#t-next', s.el).textContent = nx ? 'Next at ' + C().fmtTime(nx.atS) + ': ' + nx.label + (nx.toG && nx.toG > st.toG ? ' to ' + nx.toG + ' g' : '') : 'Aim to finish by ' + C().fmtTime(tgt[1]) + '.';
-      if (i !== last) { if (last >= 0 && navigator.vibrate) navigator.vibrate(60); last = i; }
+      set($('#t-goal', s.el), st.toG != null && st.toG > prev(i) ? html`Pour to <span class="doto red">${st.toG}</span> g` : html`${st.note}`);
+      $('#t-next', s.el).textContent = nx ? 'Next: ' + nx.label.toLowerCase() + ' at ' + C().fmtTime(nx.atS) + (nx.toG && nx.toG > st.toG ? ' to ' + nx.toG + ' g' : '') : 'Aim to finish by ' + C().fmtTime(tgt[1]);
+      if (i !== last) { if (last >= 0) haptic(30); last = i; }
     }
     function finish() {
       const e = Math.round(elapsed()); running = false; started = false; clearInterval(timer);
@@ -70,9 +68,9 @@
     s.el.addEventListener('click', ev => {
       const b = ev.target.closest('[data-a]'); if (!b) return;
       const a = b.dataset.a;
-      if (a === 'start') { started = running = true; t0 = clock(); base = 0; wakeOn(); timer = setInterval(paint, 200); buttons(); paint(); if (navigator.vibrate) navigator.vibrate(40); }
+      if (a === 'start') { started = running = true; t0 = clock(); base = 0; wakeOn(); timer = setInterval(paint, 200); buttons(); paint(); haptic(40); }
       else if (a === 'pause') { if (running) { base = elapsed(); running = false; releaseWake(); } else { t0 = clock(); running = true; wakeOn(); } buttons(); }
-      else if (a === 'lap') { laps.push({ label: miles[laps.length].lap, atS: Math.round(elapsed()) }); if (navigator.vibrate) navigator.vibrate(30); buttons(); }
+      else if (a === 'lap') { laps.push({ label: miles[laps.length].lap, atS: Math.round(elapsed()) }); haptic(30); buttons(); }
       else if (a === 'finish') finish();
       else if (a === 'manual') { discard = true; s.close(); setTimeout(() => A().rate(plan.draft, true), 220); }
     });
@@ -80,53 +78,74 @@
     return s;
   }
 
+  /* ---------- extraction map: a simplified brew control chart ---------- */
+  function extractionMap(dx, brew, prevPt) {
+    const pt = I().mapPoint(brew, dx), S = 300, x0 = 40, y0 = 14, P = 244, cx = x0 + P / 2, cy = y0 + P / 2, h = P / 2;
+    const X = v => cx + v * h, Y = v => cy - v * h;
+    let g = '';
+    for (let i = 0; i <= 15; i++) for (let j = 0; j <= 15; j++) g += `<circle class="gd" cx="${x0 + i * P / 15}" cy="${y0 + j * P / 15}" r="1"/>`;
+    g += `<rect class="ideal" x="${X(-0.3)}" y="${Y(0.3)}" width="${0.6 * h}" height="${0.6 * h}" rx="2"/><text class="t" x="${cx}" y="${Y(0.3) - 5}" text-anchor="middle">IDEAL</text>`;
+    g += `<line class="ax" x1="${x0}" x2="${x0 + P}" y1="${cy}" y2="${cy}"/><line class="ax" x1="${cx}" x2="${cx}" y1="${y0}" y2="${y0 + P}"/>`;
+    if (prevPt) {
+      const a = [X(prevPt.x), Y(prevPt.y)], b = [X(pt.x), Y(pt.y)];
+      for (let k = 1; k < 6; k++) g += `<circle class="trail" cx="${(a[0] + (b[0] - a[0]) * k / 6).toFixed(1)}" cy="${(a[1] + (b[1] - a[1]) * k / 6).toFixed(1)}" r="1.8"/>`;
+      g += `<circle class="prev" cx="${a[0]}" cy="${a[1]}" r="5"/>`;
+    }
+    if (pt.uneven) g += Array.from({ length: 14 }, (_, k) => { const t = k / 14 * 2 * Math.PI; return `<circle class="jit" cx="${(X(pt.x) + 15 * Math.cos(t)).toFixed(1)}" cy="${(Y(pt.y) + 15 * Math.sin(t)).toFixed(1)}" r="1.6"/>`; }).join('');
+    g += `<circle class="xdot" cx="${X(pt.x)}" cy="${Y(pt.y)}" r="7"/>`;
+    g += `<text class="t" x="${x0}" y="${S - 8}" text-anchor="start">UNDER</text><text class="t" x="${cx}" y="${S - 8}" text-anchor="middle">EXTRACTION</text><text class="t" x="${x0 + P}" y="${S - 8}" text-anchor="end">OVER</text>`;
+    g += `<text class="t" transform="translate(14 ${y0 + P}) rotate(-90)" text-anchor="start">WEAK</text><text class="t" transform="translate(14 ${cy}) rotate(-90)" text-anchor="middle">STRENGTH</text><text class="t" transform="translate(14 ${y0}) rotate(-90)" text-anchor="end">STRONG</text>`;
+    const where = (pt.x < -0.3 ? 'on the under-extracted side' : pt.x > 0.3 ? 'on the over-extracted side' : 'near the middle for extraction') + ' and ' + (pt.y < -0.3 ? 'on the weak side' : pt.y > 0.3 ? 'on the strong side' : 'near the middle for strength');
+    return html`<div class="inv xframe"><svg class="xmap" viewBox="0 0 ${S} ${S}" role="img" aria-label="Extraction map. Your cup sits ${where}.">${raw(g)}</svg></div>`;
+  }
+
   /* ---------- rating sheet ---------- */
   function openRate(brew, isNew) {
-    const S = A().state, bean = S.beans.find(b => b.id === brew.beanId) || { name: 'Unknown bag', bagNotes: [] };
+    const S = A().state, bean = S.beans.find(b => b.id === brew.beanId) || { name: 'House recipe', bagNotes: [] };
     const d = clone(brew); d.attrs = d.attrs || {}; d.tasted = d.tasted || []; d.bagMatch = d.bagMatch || {}; d.issues = d.issues || []; d.timing = d.timing || {}; d.grind = d.grind || {};
     const ui = { fam: null, q: '' }, fp = d.method === 'frenchpress';
-    const fams = []; KB().flavours.forEach(f => { let e = fams.find(x => x.family === f.family); if (!e) fams.push(e = { family: f.family, color: f.color, subs: [] }); e.subs.push(f); });
+    const fams = []; KB().flavours.forEach(f => { let e = fams.find(x => x.family === f.family); if (!e) fams.push(e = { family: f.family, subs: [] }); e.subs.push(f); });
     const allNotes = [...new Set([...KB().flavours.flatMap(f => f.notes), ...Object.keys(KB().noteAliases || {})])];
     const attrNames = [['acidity', 'Acidity'], ['sweetness', 'Sweetness'], ['body', 'Body'], ['bitterness', 'Bitterness'], ['clarity', 'Clarity'], ['finish', 'Finish']];
     const groups = [['taste', 'Taste'], ['flow', 'Flow'], ['strength', 'Strength']];
     const grinders = S.settings.grinders;
-    const noteChip = (n, extra = '') => { const f = I().familyOf(n); return html`<button type="button" class="chip" data-tn="${n}" aria-pressed="${String(d.tasted.includes(n))}"><span class="sw" style="background:${f.color}"></span>${n}${extra}</button>`; };
+    const noteChip = n => html`<button type="button" class="chip f" data-tn="${n}" aria-pressed="${String(d.tasted.includes(n))}"><i class="${U.pat(U.notePat(n))}"></i>${n}</button>`;
+    const bmRows = () => html`${bean.bagNotes.map(n => html`<div class="bmrow"><span class="bmn"><i class="${U.pat(U.notePat(n))}"></i>${n}</span><div class="tri" role="group" aria-label="${n}">${['found', 'faint', 'missed'].map(v => html`<button type="button" class="${v}" data-bm="${n}|${v}" aria-pressed="${String(d.bagMatch[n] === v)}">${v[0].toUpperCase() + v.slice(1)}</button>`)}</div></div>`)}`;
 
     const form = () => html`
-      <p class="muted" style="margin-top:0">${bean.name}, ${mLabel(d.method).toLowerCase()}, ${d.doseG} g to ${d.waterG} g</p>
-      <div class="card"><div class="label" style="text-align:center">How was the cup?</div>${starsHtml(d.rating)}</div>
-      ${bean.bagNotes && bean.bagNotes.length ? html`<div class="section"><h2>Did you find the bag notes?</h2><div class="stack">${bean.bagNotes.map(n => html`<div class="row spread wrap"><span>${n}</span><div class="tri" role="group" aria-label="${n}">${['found', 'faint', 'missed'].map(v => html`<button type="button" class="${v}" data-bm="${n}|${v}" aria-pressed="${String(d.bagMatch[n] === v)}">${v[0].toUpperCase() + v.slice(1)}</button>`)}</div></div>`)}</div></div>` : ''}
-      <div class="section"><h2>What else did you taste?</h2><div id="np-sel" class="chips"></div>
-        <input type="search" id="nq" class="search" style="margin-top:12px" placeholder="Search notes or add your own" aria-label="Search tasting notes" value="${ui.q}" autocomplete="off">
-        <div id="np-res"></div></div>
-      <div class="section"><h2>Balance</h2><div class="stack">${attrNames.map(([k, l]) => html`<div class="attr"><label for="at-${k}">${l}</label><input type="range" id="at-${k}" min="1" max="5" step="1" data-attr="${k}" value="${d.attrs[k] || 3}" style="opacity:${d.attrs[k] ? 1 : .5}"><output id="ao-${k}">${d.attrs[k] || '-'}</output></div>`)}</div></div>
-      <div class="section"><h2>Anything off?</h2>${groups.map(([g, l]) => html`<div class="label" style="margin-top:8px">${l}</div><div class="chips">${KB().issues.filter(x => x.group === g).map(x => html`<button type="button" class="chip accent" data-is="${x.id}" aria-pressed="${String(d.issues.includes(x.id))}">${x.label}</button>`)}</div>`)}</div>
-      <div class="section"><h2>What you did</h2>
+      <p class="lbl rhead">${bean.name} · ${mLabel(d.method)} · ${d.doseG} G → ${d.waterG} G</p>
+      <section class="rsec"><div class="lbl">HOW WAS THE CUP?</div>${scoreHtml(d.rating)}</section>
+      ${bean.bagNotes && bean.bagNotes.length ? html`<section class="rsec"><div class="lbl">BAG NOTES</div><div id="r-bm">${bmRows()}</div></section>` : ''}
+      <section class="rsec"><div class="lbl">WHAT YOU TASTED</div><div id="np-sel" class="chips"></div>
+        <input type="search" id="nq" class="search" placeholder="SEARCH NOTES OR ADD YOUR OWN" aria-label="Search tasting notes" value="${ui.q}" autocomplete="off">
+        <div id="np-res"></div></section>
+      <section class="rsec"><div class="lbl">THE CUP</div>${attrNames.map(([k, l]) => html`<div class="arow"><span class="lbl">${l}</span>${U.detent({ key: 'at-' + k, n: 5, index: d.attrs[k] ? d.attrs[k] - 1 : null, aria: l + ', 1 to 5' })}<span class="data" id="ao-${k}">${d.attrs[k] || '-'}</span></div>`)}</section>
+      <section class="rsec"><div class="lbl">ANYTHING OFF?</div>${groups.map(([g, l]) => html`<div class="lbl sub">${l}</div><div class="chips">${KB().issues.filter(x => x.group === g).map(x => html`<button type="button" class="chip bad" data-is="${x.id}" aria-pressed="${String(d.issues.includes(x.id))}">${x.label}</button>`)}</div>`)}</section>
+      <details class="disc" id="r-details"><summary><span class="lbl">BREW DETAILS</span>${icon('down')}</summary>
         <div class="grid3"><label class="field"><span>Coffee g</span><input type="number" inputmode="decimal" step="0.1" data-f="doseG" value="${d.doseG}"></label>
           <label class="field"><span>Water g</span><input type="number" inputmode="decimal" data-f="waterG" value="${d.waterG}"></label>
           <label class="field"><span>Temp °C</span><input type="number" inputmode="numeric" data-f="tempC" value="${d.tempC || ''}"></label></div>
         <div class="grid2">${d.method === 'pourover' ? html`<label class="field"><span>Bloom seconds</span><input type="number" inputmode="numeric" data-f="timing.bloomS" value="${d.timing.bloomS || ''}"></label>` : ''}
           <label class="field"><span>${fp ? 'Steep time' : 'Total time'} (m:ss)</span><input type="text" inputmode="numeric" data-time="1" placeholder="3:05" value="${(fp ? d.timing.steepS || d.timing.totalS : d.timing.totalS) ? C().fmtTime(fp ? d.timing.steepS || d.timing.totalS : d.timing.totalS) : ''}"></label></div>
-        <div class="label">Grind</div>
         ${bean.shopGrind ? html`<p class="note-line">Ground at the café, as noted on the bag. Change it only if this cup was different.</p>` : ''}
         <div class="grid2"><label class="field"><span>Grinder</span><select data-f="grind.grinder"><option value="" ${d.grind.grinder ? '' : raw('selected')}>Not sure</option>${grinders.map(g => html`<option ${g.name === d.grind.grinder ? raw('selected') : ''}>${g.name}</option>`)}</select></label>
           <label class="field"><span>Setting</span><input type="number" inputmode="decimal" data-f="grind.setting" value="${d.grind.setting == null ? '' : d.grind.setting}"></label></div>
-        <label class="field"><span>Or describe it</span><input type="text" list="dl-grind" data-f="grind.descriptor" placeholder="medium-fine, for pour over" value="${d.grind.descriptor || ''}"><datalist id="dl-grind">${KB().grindDescriptors.map(g => html`<option value="${g.label}">`)}${Object.keys(KB().methods).map(m => html`<option value="for ${mLabel(m).toLowerCase()}">`)}</datalist></label></div>
-      <div class="section"><label class="field"><span>Comment</span><textarea data-f="comment" placeholder="Anything worth remembering">${d.comment || ''}</textarea></label></div>`;
+        <label class="field"><span>Or describe the grind</span><input type="text" list="dl-grind" data-f="grind.descriptor" placeholder="medium-fine, for pour over" value="${d.grind.descriptor || ''}"><datalist id="dl-grind">${KB().grindDescriptors.map(g => html`<option value="${g.label}">`)}${Object.keys(KB().methods).map(m => html`<option value="for ${mLabel(m).toLowerCase()}">`)}</datalist></label>
+        <label class="field"><span>Comment</span><textarea data-f="comment" placeholder="Anything worth remembering">${d.comment || ''}</textarea></label></details>`;
 
-    function pickerSel() { const e = $('#np-sel', s.el); if (e) set(e, d.tasted.length ? d.tasted.map(n => noteChip(n, raw(' ×'))) : html`<span class="muted small">Nothing added yet.</span>`); }
+    function pickerSel() { const e = $('#np-sel', s.el); if (e) set(e, d.tasted.length ? d.tasted.map(n => html`<button type="button" class="chip f" data-tn="${n}" aria-pressed="true" aria-label="Remove ${n}"><i class="${U.pat(U.notePat(n))}"></i>${n} ×</button>`) : html`<span class="small muted">Nothing added yet.</span>`); }
     function pickerRes() {
       const e = $('#np-res', s.el); if (!e) return; const q = ui.q.trim().toLowerCase();
       if (q) {
         const hits = [...new Set(allNotes.filter(n => n.toLowerCase().includes(q)).map(I().canon))].slice(0, 14);
-        set(e, html`<div class="chips" style="margin-top:12px">${hits.map(n => noteChip(n))}${hits.some(h => h.toLowerCase() === q) ? '' : html`<button type="button" class="chip" data-custom="1">Add “${ui.q.trim()}”</button>`}</div>`);
+        set(e, html`<div class="chips top">${hits.map(n => noteChip(n))}${hits.some(h => h.toLowerCase() === q) ? '' : html`<button type="button" class="chip" data-custom="1">Add “${ui.q.trim()}”</button>`}</div>`);
       } else {
         const open = fams.find(f => f.family === ui.fam);
-        set(e, html`<div class="chips" style="margin-top:12px">${fams.map(f => html`<button type="button" class="chip" data-fam="${f.family}" aria-pressed="${String(ui.fam === f.family)}"><span class="sw" style="background:${f.color}"></span>${f.family}</button>`)}</div>
-          ${open ? html`<div class="card flat" style="margin-top:12px">${open.subs.map(sb => html`<div class="label" style="margin-top:4px">${sb.sub}</div><div class="chips" style="margin-bottom:8px">${sb.notes.map(n => noteChip(n))}</div>`)}</div>` : ''}`);
+        set(e, html`<div class="famgrid">${fams.map(f => html`<button type="button" class="fam ${U.pat(U.famPat(f.family))}" data-fam="${f.family}" aria-pressed="${String(ui.fam === f.family)}"><span class="plate">${f.family}</span></button>`)}</div>
+          ${open ? html`<div class="notepanel">${open.subs.map(sb => html`<div class="lbl sub">${sb.sub}</div><div class="chips">${sb.notes.map(n => noteChip(n))}</div>`)}</div>` : ''}`);
       }
     }
-    const draw = () => { s.render(form()); pickerSel(); pickerRes(); };
+    const paintScore = () => { const el = $('#r-score', s.el); el.outerHTML = scoreHtml(d.rating).s; };
 
     function sync() { // clean the draft into a saved brew
       d.doseG = num(d.doseG) || 0; d.waterG = num(d.waterG) || 0; d.tempC = num(d.tempC);
@@ -140,38 +159,48 @@
     }
     function showDx() {
       const dx = I().diagnose(d, bean, { grinders }), bn = dx.bagNotes;
-      s.render(html`<div class="stack">
-        <div class="card dx ${dx.verdict === 'balanced' ? 'good' : ''}"><div class="verdict ${dx.verdict}">${dx.verdictLabel}</div><h2>${dx.headline}</h2>
-          ${dx.reasons.length ? html`<h3>Why</h3><ul>${dx.reasons.map(r => html`<li>${r}</li>`)}</ul>` : ''}
-          <h3 style="margin-top:12px">Next time</h3><ul class="next-do">${dx.nextTime.map(r => html`<li>${r}</li>`)}</ul></div>
-        ${bn ? html`<div class="card"><h3>The bag versus your cup</h3><div class="chips" style="margin:8px 0">${bn.found.map(n => html`<span class="pill found">${n}</span>`)}${bn.faint.map(n => html`<span class="pill faint">${n} (faint)</span>`)}${bn.missed.map(n => html`<span class="pill missed">${n} (missed)</span>`)}</div><p style="margin:0">${bn.text}</p></div>` : ''}
-        <p class="muted small">Saved to your journal. Diagnosis is a guide, not a verdict: your palate gets the last word.</p></div>`);
+      const prevB = S.brews.filter(b => b.beanId === d.beanId && b.id !== d.id && b.rating != null && b.at < d.at).sort((a, b) => b.at - a.at)[0];
+      const prevPt = prevB ? I().mapPoint(prevB, I().diagnose(prevB, bean, { grinders })) : null;
+      const [first, ...more] = dx.nextTime;
+      s.render(html`<div class="dxv">
+        ${extractionMap(dx, d, prevPt)}
+        <p class="legend-l">A simplified brew control chart. Left is under-extracted, right is over-extracted, up is stronger. The red dot is this cup${prevPt ? ', the ring is your previous cup of this bag' : ''}.</p>
+        <div class="verdict ${dx.verdict}">${dx.verdictLabel}</div><p class="headline">${dx.headline}</p>
+        ${dx.reasons.length ? html`<div class="lbl">WHY</div><ul class="tight">${dx.reasons.map(r => html`<li>${r}</li>`)}</ul>` : ''}
+        <div class="lbl">NEXT TIME</div><div class="one"><span class="lbl">Change this one thing</span><p>${first}</p></div>${more.length ? html`<ul class="tight">${more.map(r => html`<li>${r}</li>`)}</ul>` : ''}
+        ${bn ? html`<div class="lbl">THE BAG VS YOUR CUP</div><div class="chips">${bn.found.map(n => html`<span class="chip f on static"><i class="${U.pat(U.notePat(n))}"></i>${n} · found</span>`)}${bn.faint.map(n => html`<span class="chip f static faintc"><i class="${U.pat(U.notePat(n))}"></i>${n} · faint</span>`)}${bn.missed.map(n => html`<span class="chip f static missc"><i class="${U.pat(U.notePat(n))}"></i>${n} · missed</span>`)}</div><p>${bn.text}</p>` : ''}
+        <p class="muted small">Saved to your journal. A guide, not a verdict: your palate gets the last word.</p></div>`);
+      s.body.scrollTop = 0;
       s.renderFooter(html`<button class="btn" data-a="edit">Edit cup</button><button class="btn primary" data-close>Done</button>`);
     }
     const footer = () => html`${isNew ? '' : html`<button class="btn danger" data-a="del" aria-label="Delete brew">${icon('trash')}</button>`}<button class="btn primary" data-a="save">Save and diagnose</button>`;
 
     const s = sheet({ title: isNew ? 'Rate this cup' : 'Edit cup', full: true, body: html``, footer: html``, onClose: () => A().refresh() });
+    const draw = () => { s.render(form()); pickerSel(); pickerRes(); };
     s.renderFooter(footer()); draw();
 
     s.el.addEventListener('click', async e => {
       const t = e.target.closest('button'); if (!t) return;
-      if (t.dataset.star) { const r = t.getBoundingClientRect(), i = +t.dataset.star; d.rating = e.clientX - r.left < r.width / 2 ? i - 0.5 : i; set($('.stars', s.el).parentNode, html`<div class="label" style="text-align:center">How was the cup?</div>${starsHtml(d.rating)}`); }
-      else if (t.dataset.bm) { const [n, v] = t.dataset.bm.split('|'); d.bagMatch[n] = d.bagMatch[n] === v ? null : v; draw(); }
+      if (t.dataset.star) { const r = t.getBoundingClientRect(), i = +t.dataset.star; d.rating = e.clientX - r.left < r.width / 2 ? i - 0.5 : i; haptic(6); paintScore(); }
+      else if (t.dataset.bm) { const [n, v] = t.dataset.bm.split('|'); d.bagMatch[n] = d.bagMatch[n] === v ? null : v; set($('#r-bm', s.el), bmRows()); }
       else if (t.dataset.tn) { const n = t.dataset.tn; d.tasted = d.tasted.includes(n) ? d.tasted.filter(x => x !== n) : [...d.tasted, n]; pickerSel(); pickerRes(); }
       else if (t.dataset.fam) { ui.fam = ui.fam === t.dataset.fam ? null : t.dataset.fam; pickerRes(); }
       else if (t.dataset.custom) { const n = I().canon(ui.q); if (!d.tasted.includes(n)) d.tasted.push(n); ui.q = ''; $('#nq', s.el).value = ''; pickerSel(); pickerRes(); }
       else if (t.dataset.is) { const id = t.dataset.is; d.issues = d.issues.includes(id) ? d.issues.filter(x => x !== id) : [...d.issues, id]; t.setAttribute('aria-pressed', d.issues.includes(id)); }
       else if (t.dataset.a === 'save') {
-        if (!d.rating) { toast('Add a star rating first.'); return; }
+        if (!d.rating) { toast('Give the cup a score first.'); return; }
         sync(); await A().saveBrew(d); isNew = false; showDx();
       } else if (t.dataset.a === 'edit') { s.renderFooter(footer()); draw(); }
       else if (t.dataset.a === 'del') { if (await B.ui.confirm({ title: 'Delete this cup?', text: 'It will be removed from your journal and insights.', ok: 'Delete' })) { await A().deleteBrew(d.id); s.close(); } }
     });
-    s.el.addEventListener('keydown', e => { const st = e.target.closest('.stars'); if (!st || !/Arrow/.test(e.key)) return; e.preventDefault(); d.rating = Math.min(5, Math.max(0.5, (d.rating || 0) + (/Right|Up/.test(e.key) ? 0.5 : -0.5))); set(st.parentNode, html`<div class="label" style="text-align:center">How was the cup?</div>${starsHtml(d.rating)}`); $('.stars', s.el).focus(); });
+    s.el.addEventListener('keydown', e => {
+      const st = e.target.closest('.cups'); if (!st || !/Arrow/.test(e.key)) return; e.preventDefault();
+      d.rating = Math.min(5, Math.max(0.5, (d.rating || 0) + (/Right|Up/.test(e.key) ? 0.5 : -0.5))); paintScore(); $('.cups', s.el).focus();
+    });
+    s.el.addEventListener('detent', e => { const k = e.detail.key.replace('at-', ''); d.attrs[k] = e.detail.index + 1; const o = $('#ao-' + k, s.el); if (o) o.textContent = d.attrs[k]; });
     s.el.addEventListener('input', e => {
       const t = e.target;
       if (t.id === 'nq') { ui.q = t.value; pickerRes(); }
-      else if (t.dataset.attr) { d.attrs[t.dataset.attr] = +t.value; t.style.opacity = 1; $('#ao-' + t.dataset.attr, s.el).textContent = t.value; }
       else if (t.dataset.f) setPath(d, t.dataset.f, t.type === 'number' ? (t.value === '' ? null : +t.value) : t.value);
       else if (t.dataset.time) { const v = C().parseTime(t.value); if (fp) d.timing.steepS = v || 0; d.timing.totalS = v || 0; }
     });
@@ -217,7 +246,7 @@
       <label class="field"><span>Notes</span><textarea data-f="notes">${d.notes || ''}</textarea></label>`;
     function thumbs() {
       const e = $('#thumbs', s.el);
-      set(e, html`${d.photoIds.filter(id => !removed.includes(id)).map(id => html`<div class="thumb" data-photo="${id}" data-kind="thumb"><button type="button" data-rmp="${id}" aria-label="Remove photo">×</button></div>`)}${pending.map((p, i) => html`<div class="thumb" style="background-image:url(${p.url})"><button type="button" data-rmn="${i}" aria-label="Remove photo">×</button></div>`)}`);
+      set(e, html`${d.photoIds.filter(id => !removed.includes(id)).map(id => html`<div class="thumb pat p0" data-photo="${id}" data-kind="thumb"><button type="button" data-rmp="${id}" aria-label="Remove photo">×</button></div>`)}${pending.map((p, i) => html`<div class="thumb pat p0 has-photo" style="--m:url(${p.url})"><button type="button" data-rmn="${i}" aria-label="Remove photo">×</button></div>`)}`);
       B.ui.lazy(e, s.scope);
     }
     const s = sheet({ title: isNew ? 'Add a bag' : 'Edit bag', full: true, body: form(), footer: html`<button class="btn primary" data-a="save">Save bag</button>`, onClose: () => A().refresh() });
@@ -249,7 +278,7 @@
     s.el.addEventListener('change', async e => {
       const t = e.target;
       if (t.type === 'file') {
-        for (const f of t.files) { try { const rec = await B.db.makePhoto(f, d.id); const url = URL.createObjectURL(rec.thumb); s.scope.urls.push(url); pending.push({ rec, url }); } catch (err) { toast('That photo could not be read.'); } }
+        for (const f of t.files) { try { const rec = await B.db.makePhoto(f, d.id); const url = URL.createObjectURL(rec.dither); s.scope.urls.push(url); pending.push({ rec, url }); } catch (err) { toast('That photo could not be read.'); } }
         t.value = ''; thumbs();
       } else if (t.dataset.chip) { t.value.split(',').forEach(v => addChip(t.dataset.chip, v)); t.value = ''; }
       else if (t.dataset.f === 'country') { set($('#dl-region', s.el), html`${(origin().subregions || []).map(c => html`<option value="${c}">`)}`); }
@@ -262,5 +291,5 @@
     });
   }
 
-  B.rate = { openTimer, openRate, openBeanForm, starsHtml };
+  B.rate = { openTimer, openRate, openBeanForm, scoreHtml };
 })();

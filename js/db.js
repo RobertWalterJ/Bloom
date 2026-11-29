@@ -91,12 +91,43 @@
     const blob = await toBlob(c, q); c.width = c.height = 0;
     return { blob, w, h };
   }
+  /* 1-bit Atkinson dither as a PNG mask: ink pixels opaque black, paper pixels transparent. Auto-levels first (2nd to 98th percentile). */
+  async function dither(bmp, width) {
+    const k = Math.min(1, width / bmp.width), w = Math.max(8, Math.round(bmp.width * k)), h = Math.max(8, Math.round(bmp.height * k));
+    const c = document.createElement('canvas'); c.width = w; c.height = h;
+    const x = c.getContext('2d', { willReadFrequently: true }); x.drawImage(bmp, 0, 0, w, h);
+    const im = x.getImageData(0, 0, w, h), px = im.data, L = new Float32Array(w * h), hist = new Uint32Array(256);
+    for (let i = 0; i < w * h; i++) { const v = 0.2126 * px[i * 4] + 0.7152 * px[i * 4 + 1] + 0.0722 * px[i * 4 + 2]; L[i] = v; hist[Math.min(255, v | 0)]++; }
+    let acc = 0, lo = 0, hi = 255; const n = w * h;
+    for (let i = 0; i < 256; i++) { acc += hist[i]; if (acc >= n * 0.02) { lo = i; break; } }
+    acc = 0; for (let i = 255; i >= 0; i--) { acc += hist[i]; if (acc >= n * 0.02) { hi = i; break; } }
+    if (hi - lo < 16) { lo = Math.max(0, lo - 8); hi = Math.min(255, hi + 8); }
+    for (let i = 0; i < n; i++) L[i] = Math.max(0, Math.min(255, (L[i] - lo) / (hi - lo) * 255));
+    const put = (xx, yy, e) => { if (xx >= 0 && xx < w && yy < h) L[yy * w + xx] += e; };
+    for (let yy = 0; yy < h; yy++) for (let xx = 0; xx < w; xx++) {
+      const o = L[yy * w + xx], nv = o < 128 ? 0 : 255, e = (o - nv) / 8;
+      put(xx + 1, yy, e); put(xx + 2, yy, e); put(xx - 1, yy + 1, e); put(xx, yy + 1, e); put(xx + 1, yy + 1, e); put(xx, yy + 2, e);
+      const i = (yy * w + xx) * 4; px[i] = px[i + 1] = px[i + 2] = 0; px[i + 3] = nv === 0 ? 255 : 0;
+    }
+    x.putImageData(im, 0, 0);
+    const blob = await new Promise(res => c.toBlob(res, 'image/png')); c.width = c.height = 0;
+    return blob;
+  }
   db.makePhoto = async function (file, beanId) {
     let bmp;
     try { bmp = await createImageBitmap(file, { imageOrientation: 'from-image' }); } catch (e) { bmp = await createImageBitmap(file); }
-    const main = await scale(bmp, 1600, 0.8), thumb = await scale(bmp, 360, 0.75);
+    const main = await scale(bmp, 1600, 0.8), thumb = await scale(bmp, 360, 0.75), dth = await dither(bmp, 180);
     bmp.close && bmp.close();
-    return { id: uid(), beanId, blob: main.blob, thumb: thumb.blob, w: main.w, h: main.h, at: Date.now() };
+    return { id: uid(), beanId, blob: main.blob, thumb: thumb.blob, dither: dth, w: main.w, h: main.h, at: Date.now() };
+  };
+  /* masks for photos saved before dithering, or the larger hero mask on first view; cached in the record */
+  db.ensureDither = async function (rec, full) {
+    const key = full ? 'ditherFull' : 'dither';
+    if (rec[key]) return rec[key];
+    const bmp = await createImageBitmap(full ? rec.blob : rec.thumb);
+    rec[key] = await dither(bmp, full ? 480 : 180); bmp.close && bmp.close();
+    try { await db.put('photos', rec); } catch (e) { /* cache only */ }
+    return rec[key];
   };
   db.persist = async function () {
     try { if (navigator.storage && navigator.storage.persist && !ls.get('persistAsked')) { ls.set('persistAsked', 1); return await navigator.storage.persist(); } } catch (e) { /* ignore */ }

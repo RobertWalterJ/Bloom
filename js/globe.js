@@ -138,7 +138,7 @@
     stop(); if (io) io.disconnect(); if (ro) ro.disconnect();
     const host = root.querySelector('#globe'); cv = host && host.querySelector('canvas'); if (!cv) { cv = null; return; }
     ctx2 = cv.getContext('2d'); colours(); bind(); fit(); onScreen = true;
-    io = new IntersectionObserver(es => { onScreen = es[es.length - 1].isIntersecting; if (onScreen) { draw(); kick(); } else stop(); }); io.observe(cv);
+    io = new IntersectionObserver(es => { onScreen = es[es.length - 1].isIntersecting; if (onScreen) { draw(); kick(); } else { if (V.tween) { V.lam = wrap(V.tween.l0 + V.tween.dl); V.phi = V.tween.p0 + V.tween.dp; V.tween = null; } stop(); } }); io.observe(cv);
     ro = new ResizeObserver(() => { if (cv && cv.clientWidth !== size) fit(); }); ro.observe(cv);
     const btn = host.querySelector('#globe-spin'), paint = () => { btn.setAttribute('aria-pressed', String(V.pause)); btn.setAttribute('aria-label', V.pause ? 'Resume rotation' : 'Pause rotation'); btn.innerHTML = B.ui.icon(V.pause ? 'play' : 'pause').s; };
     if (btn) { paint(); btn.addEventListener('click', () => { V.pause = !V.pause; paint(); kick(); }); }

@@ -15,7 +15,6 @@
   const off = b => b.status === 'finished' || b.status === 'tossed';
   const active = () => state.beans.filter(b => !off(b));
   const offAt = b => b.endedAt || 0;
-  const WORDS = ['Zero', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine', 'Ten', 'Eleven', 'Twelve', 'Thirteen', 'Fourteen', 'Fifteen', 'Sixteen', 'Seventeen', 'Eighteen', 'Nineteen', 'Twenty'];
 
   /* ---------- data ---------- */
   A.saveBrew = async d => {
@@ -84,7 +83,7 @@
     const bean = beanOf(b.beanId) || { name: b.beanName || 'House recipe' };
     return html`<button class="jrow" data-act="open-brew" data-v="${b.id}"><span class="jt">${o.date ? U.shortDate(b.at).toUpperCase() : U.clock24(b.at)}</span>
       <span class="jm"><b>${o.noBean ? '' : html`<i class="mi">${U.methodIcon(b.method)}</i>`}${o.noBean ? mLabel(b.method) : bean.name}</b><span class="data">${dataLine(b)}${(b.timing && (b.timing.totalS || b.timing.steepS)) ? ' · ' + C().fmtTime(b.timing.totalS || b.timing.steepS) : ''}</span></span>
-      <span class="jr">${U.ratingDots(b.rating)}${flavDots(b)}</span></button>`;
+      <span class="jr">${b.pending ? html`<span class="endtag pend">PENDING</span><span class="rl">Rate</span>` : b.rating == null ? html`<span class="endtag">NOT RATED</span>` : html`${U.ratingDots(b.rating)}${flavDots(b)}`}</span></button>`;
   };
   /* Journal rows: swipe left (touch or drag) reveals a red Delete behind the row */
   const swipeEntry = b => html`<div class="swr" data-swipe><button class="swdel" data-act="brew-del" data-v="${b.id}" tabindex="-1" aria-label="Delete this cup">${icon('trash')}<span>Delete</span></button>${entry(b)}</div>`;
@@ -99,175 +98,110 @@
   };
   const emptyBlock = (art, text, actions) => html`<div class="empty">${art === 'mug' ? U.mug() : U.emptyArt(art)}<p>${text}</p><div class="stack">${actions}</div></div>`;
 
-  /* ---------- Brew ---------- */
+  /* ---------- Brew: the core loop. Pick the bag, set the cup, read the dose and pour schedule, tap Brewing now, rate later. ---------- */
   const RATIOS = [19, 18, 17, 16.7, 16, 15, 14];
-  const draftDefaults = { beanId: null, method: 'pourover', brewer: '', ml: 300, mode: null, ratio: null };
+  const draftDefaults = { beanId: null, method: state.settings.defaultMethod || 'pourover', brewer: '', ml: 300, ratio: null };
   let draft = Object.assign({}, draftDefaults, db.ls.get('last', null) || db.ls.get('draft', {}));
   if (draft.beanId === '') draft.beanId = null;
+  if (!KB().methods[draft.method]) draft.method = 'pourover';
   draft.ml = clamp(+draft.ml || 300, 100, 1000);
   const saveDraft = () => db.ls.set('last', draft);
+  const hm = at => { const d = new Date(at); return d.getHours() + ':' + String(d.getMinutes()).padStart(2, '0'); };
   function currentBean() {
     if (draft.beanId === 'none') return null;
     let b = beanOf(draft.beanId); if (!b || off(b)) { b = active()[0] || null; draft.beanId = b ? b.id : null; }
     return b;
   }
   function plan() {
-    const bean = currentBean(), s = state.settings, method = draft.method, mode = draft.mode || s.volumeMode, roast = bean && bean.roastLevel;
+    const bean = currentBean(), s = state.settings, method = draft.method, mode = s.volumeMode, roast = bean && bean.roastLevel;
     const ratio = draft.ratio != null ? draft.ratio : C().ratioFor(method, roast, s);
     const sol = C().solve({ method, ml: draft.ml, mode, ratio });
-    return Object.assign(sol, { bean, method, mode, tempC: C().tempFor(method, roast, s), grind: C().suggestGrind({ bean, method, brews: state.brews, settings: s }), steps: C().recipe(method, sol.doseG, sol.waterG), defaultRatio: C().ratioFor(method, roast, s) });
-  }
-  function persona(p) {
-    const bean = p.bean;
-    if (!bean) return "No bag picked. Here's a solid house recipe.";
-    const mine = state.brews.filter(b => b.beanId === bean.id && b.rating != null && b.method === p.method).sort((a, b) => b.at - a.at)[0];
-    if (mine) {
-      const dx = I().diagnose(mine, bean, { grinders: state.settings.grinders });
-      if (dx.verdict === 'under') return 'Last cup ran sour. Try ' + Math.min(98, (mine.tempC || p.tempC) + 2) + ' °C this time.';
-      if (dx.verdict === 'over') return 'Last cup ran bitter. Try ' + Math.max(85, (mine.tempC || p.tempC) - 2) + ' °C this time.';
-      if (dx.verdict === 'uneven') return 'Last cup came out uneven. Pour in slow circles and swirl at the end.';
-      if (mine.rating >= 4) return 'Last cup scored ' + mine.rating + '. Hold the recipe and change one thing at most.';
-    }
-    const d = days(bean), w = n => (n <= 20 ? WORDS[n] : String(n));
-    if (d != null) {
-      if (d < 0) return 'Roast date is in the future. Check the bag.';
-      if (d < 5) return w(d) + (d === 1 ? ' day' : ' days') + ' off roast. Expect a lively bloom; give it 45 seconds.';
-      if (d <= 30) return w(d) + ' days off roast. Right in the window.';
-      if (d <= 45) return w(d) + ' days off roast. Starting to fade, so brew it soon.';
-      return 'Day ' + d + '. Still coffee. Go a touch hotter to coax it.';
-    }
-    const pr0 = (bean.process || '').toLowerCase();
-    if (pr0 === 'natural') return 'A natural. Expect fruit; keep the water just off the boil.';
-    if (pr0 === 'washed') return 'A washed coffee. Clean and bright, so a finer grind brings out the sweetness.';
-    return bean.name + '. Let’s brew.';
+    return Object.assign(sol, { bean, method, mode, tempC: C().tempFor(method, roast, s), grind: C().suggestGrind({ bean, method, brews: state.brews, settings: s }), steps: C().recipe(method, sol.doseG, sol.waterG),
+      schedule: C().schedule(method, sol.doseG, sol.waterG), defaultRatio: C().ratioFor(method, roast, s) });
   }
 
-  /* dial: 60 dots across a 300 degree sweep, 100 to 1000 ml */
-  const ML = [100, 1000];
-  function dialSvg(ml) {
-    const f = (ml - ML[0]) / (ML[1] - ML[0]), c = 120, R = 104, a0 = -150, span = 300;
-    const pos = a => { const t = (a - 90) * Math.PI / 180; return [c + R * Math.cos(t), c + R * Math.sin(t)]; };
-    let g = '';
-    for (let i = 0; i < 60; i++) { const a = a0 + i * span / 59, [x, y] = pos(a), on = i / 59 <= f + 0.0001; g += `<circle class="${on ? 'on' : 'off'}${i % 10 === 0 ? ' big' : ''}" cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${i % 10 === 0 ? 3.4 : 2.6}"/>`; }
-    const [ix, iy] = pos(a0 + f * span);
-    g += `<circle class="ind" cx="${ix.toFixed(1)}" cy="${iy.toFixed(1)}" r="8"/><circle class="indc" cx="${ix.toFixed(1)}" cy="${iy.toFixed(1)}" r="2.5"/>`;
-    g += `<text class="t" x="40" y="214" text-anchor="middle">100</text><text class="t" x="200" y="214" text-anchor="middle">1000</text>`;
-    return `<svg viewBox="0 0 240 240" aria-hidden="true">${g}</svg>`;
+  /* pending brews: saved the moment Brewing now is tapped, rated later. Local flags (bloom:pdismiss) remember what has been dismissed:
+     1 = the follow-up sheet was dismissed (a banner shows on Brew), 2 = the banner was dismissed too. */
+  const PEND_MIN = 3 * 60e3, PEND_MAX = 24 * 36e5;
+  const pendings = () => state.brews.filter(b => b.pending).sort((a, b) => b.at - a.at);
+  const flags = () => db.ls.get('pdismiss', {}) || {};
+  const flag = (id, v) => { const f = flags(); if (v == null) delete f[id]; else f[id] = v; Object.keys(f).forEach(k => { if (!state.brews.some(b => b.id === k)) delete f[k]; }); db.ls.set('pdismiss', f); };
+  const livePending = () => pendings().find(b => !flags()[b.id]);
+  const waitingPending = () => pendings().find(b => flags()[b.id] === 1);
+  /* after 24 h an unanswered prompt gives up: the brew stays, unrated */
+  async function expirePending() {
+    for (const b of pendings()) if (Date.now() - b.at > PEND_MAX) { b.pending = false; await A.saveBrew(b); flag(b.id, null); }
   }
-  const modeOf = () => draft.mode || state.settings.volumeMode;
-  function dialHtml() {
-    return html`<div class="dial" id="b-dial" role="slider" tabindex="0" aria-label="Volume in millilitres" aria-valuemin="100" aria-valuemax="1000" aria-valuenow="${draft.ml}" aria-valuetext="${draft.ml} millilitres of ${modeOf() === 'cup' ? 'coffee in the cup' : 'water'}">${raw(dialSvg(draft.ml))}<div class="dial-c"><span class="doto" id="b-ml">${draft.ml}</span><button class="dial-mode lbl" data-act="mode" aria-label="Toggle between water poured and coffee in the cup" id="b-mode">${raw('ML &middot; ' + (modeOf() === 'cup' ? 'IN CUP' : 'WATER'))}</button></div></div>`;
+  A.dismissPending = id => { if (!flags()[id]) flag(id, 1); };
+  A.openQuick = (b, o) => B.rate.openQuick(b, o);
+  /* the follow-up opens by itself once, when the app is opened or comes back and a pending brew is at least 3 minutes old */
+  function maybePrompt() {
+    if (document.querySelector('.sheet') || document.visibilityState === 'hidden') return;
+    const b = pendings().find(x => !flags()[x.id] && Date.now() - x.at >= PEND_MIN);
+    if (b) A.openQuick(b);
   }
-  function setVol(ml, quiet) {
-    ml = clamp(Math.round(ml), ML[0], ML[1]); if (ml === draft.ml && !quiet) return;
-    const changed = ml !== draft.ml; draft.ml = ml;
-    const d = $('#b-dial'); if (!d) return;
-    d.querySelector('svg').outerHTML = dialSvg(ml); $('#b-ml').textContent = ml; d.setAttribute('aria-valuenow', ml);
-    d.setAttribute('aria-valuetext', ml + ' millilitres of ' + (modeOf() === 'cup' ? 'coffee in the cup' : 'water'));
-    $$('[data-act=vol-set]').forEach(b => b.setAttribute('aria-pressed', pr(+b.dataset.v === ml)));
-    if (changed && ml % 10 === 0) haptic(4);
-    brewOut();
-  }
-  function bindDial(root) {
-    const d = $('#b-dial', root); if (!d) return;
-    let drag = null;
-    const fromEvent = e => {
-      const r = d.getBoundingClientRect(), dx = e.clientX - (r.left + r.width / 2), dy = e.clientY - (r.top + r.height / 2);
-      const ang = Math.atan2(dx, -dy) * 180 / Math.PI;
-      const f = ang > 150 ? 1 : ang < -150 ? 0 : (ang + 150) / 300;
-      return Math.round((ML[0] + f * (ML[1] - ML[0])) / 10) * 10;
-    };
-    d.addEventListener('pointerdown', e => {
-      if (e.target.closest('[data-act=mode]')) return;
-      const r = d.getBoundingClientRect(), dist = Math.hypot(e.clientX - (r.left + r.width / 2), e.clientY - (r.top + r.height / 2));
-      drag = dist < 62 ? { vert: true, y0: e.clientY, ml0: draft.ml } : { vert: false };
-      d.setPointerCapture(e.pointerId); d.classList.add('drag');
-      if (!drag.vert) setVol(fromEvent(e));
-    });
-    d.addEventListener('pointermove', e => { if (!drag) return; setVol(drag.vert ? Math.round((drag.ml0 + (drag.y0 - e.clientY) * 3) / 10) * 10 : fromEvent(e)); });
-    const end = () => { drag = null; d.classList.remove('drag'); saveDraft(); };
-    d.addEventListener('pointerup', end); d.addEventListener('pointercancel', end);
-    d.addEventListener('keydown', e => {
-      const k = { ArrowUp: 10, ArrowRight: 10, ArrowDown: -10, ArrowLeft: -10, PageUp: 50, PageDown: -50 }[e.key];
-      if (k) { e.preventDefault(); setVol(draft.ml + k); saveDraft(); } else if (e.key === 'Home') { e.preventDefault(); setVol(ML[0]); } else if (e.key === 'End') { e.preventDefault(); setVol(ML[1]); }
-    });
-  }
+  A.maybePrompt = maybePrompt; A.expirePending = expirePending;
 
-  /* recipe timeline: blocks proportional to time, cumulative weight above, bloom red, waits dotted */
-  function timeline(p) {
-    const steps = p.steps, tgt = C().targetTotal(p.method), end = Math.round((tgt[0] + tgt[1]) / 2), W = 360, L = 4, R = 4, y0 = 30, hh = 16;
-    const segs = []; let prev = 0;
-    steps.forEach((st, i) => {
-      const next = steps[i + 1], to = st.toG, gapEnd = Math.min(next ? next.atS : end, end), gap = gapEnd - st.atS;
-      if (st.atS >= end) return;
-      if (to != null && to > prev) segs.push({ a: st.atS, b: st.atS + (p.method === 'pourover' ? gap : Math.min(gap, 15)), g: to, bloom: p.method === 'pourover' && i === 0 });
-      if (to != null) prev = to;
-    });
-    const total = Math.max(end, ...segs.map(s => s.b)), X = t => L + t / total * (W - L - R);
-    let g = '', lastX = -99;
-    const pts = []; for (let x = X(0); x < X(total); x += 6) pts.push(x);
-    g += pts.map(x => `<circle class="wait" cx="${x.toFixed(1)}" cy="${y0 + hh / 2}" r="1.5"/>`).join('');
-    segs.forEach(s => {
-      const x = X(s.a), w = Math.max(6, X(s.b) - X(s.a)), cx = clamp(x + w / 2, 16, W - 16);
-      g += `<rect class="blk${s.bloom ? ' bloom' : ''}" x="${x.toFixed(1)}" y="${y0}" width="${w.toFixed(1)}" height="${hh}" rx="3"/><text class="t w" x="${cx.toFixed(1)}" y="${y0 - 8}" text-anchor="middle">${s.g}</text>`;
-    });
-    [...segs.map(s => s.a), total].forEach((t, i, arr) => {
-      const x = X(t); if (x - lastX < 34) return; lastX = x;
-      const anchor = i === 0 ? 'start' : i === arr.length - 1 ? 'end' : 'middle';
-      g += `<text class="t" x="${(i === 0 ? L : i === arr.length - 1 ? W - R : x).toFixed(1)}" y="${y0 + hh + 18}" text-anchor="${anchor}">${C().fmtTime(t)}</text>`;
-    });
-    const desc = 'Recipe timeline: ' + segs.map(s => (s.bloom ? 'bloom' : 'pour') + ' to ' + s.g + ' grams at ' + C().fmtTime(s.a)).join(', ') + ', finishing around ' + C().fmtTime(total) + '.';
-    return raw(`<svg class="chart tl" viewBox="0 0 ${W} 74" role="img" aria-label="${U.esc(desc)}">${g}</svg>`);
-  }
+  /* the schedule: one row per pour with the amount, the running total on the scale and the wait until the next one */
+  const waitText = s => (s == null ? '' : 'wait ' + (s < 60 ? s + ' s' : s % 60 === 0 ? s / 60 + ' min' : C().fmtTime(s)));
+  const schedHtml = (sc, method) => html`<div class="sched" role="table" aria-label="Pour schedule">${sc.rows.map((r, i) => html`<div class="sr2${i === 0 && method === 'pourover' ? ' bl' : ''}" role="row"><time>${C().fmtTime(r.atS)}</time><b>${r.label}</b><span class="add">${r.addG != null ? '+' + r.addG + ' g' : ''}</span><span class="tot">${r.toG != null ? '→ ' + r.toG + ' g' : ''}</span><span class="wt">${r.waitS != null ? waitText(r.waitS) : r.after}</span></div>`)}<div class="send">${sc.end}</div></div>`;
+  const methodText = (method, brewer) => { const l = mLabel(method).toUpperCase(); return brewer && brewer.toUpperCase() !== l ? l + ' · ' + brewer.toUpperCase() : l; };
+  const rcard = (o, ro) => html`<div class="rhdr">${ro ? html`<span class="mchip static">${methodText(o.method, o.brewer)}</span>` : html`<button class="mchip" data-act="method-sheet" aria-label="Method and brewer: ${methodText(o.method, o.brewer)}. Change">${methodText(o.method, o.brewer)}${icon('down')}</button>`}
+      ${wakeOk() ? html`<button class="wk" id="b-wl" data-act="keep-on" aria-pressed="${pr(keepOn)}" aria-label="Keep screen on">${icon('wake')}</button>` : ''}</div>
+    <div class="rtop"><div class="dosew"><span class="lbl">DOSE</span><div class="dose"><span class="doto" id="b-dose" aria-label="${o.doseG.toFixed(1)} grams of coffee">${o.doseG.toFixed(1)}</span><span class="unit lbl">G</span></div></div>
+      <div class="rmeta data"><span id="b-water">WATER ${o.waterG} G</span>${ro ? html`<span>1:${(+o.ratio).toFixed(1)}</span>` : html`<button class="rchip" id="b-ratio" data-act="ratio-sheet" aria-label="Ratio 1 to ${(+o.ratio).toFixed(1)}. Change strength">1:${(+o.ratio).toFixed(1)}${icon('down')}</button>`}<span>${o.tempC} °C</span></div></div>
+    ${schedHtml(o.schedule, o.method)}${o.grindText ? html`<p class="grind">${o.grindText}</p>` : ''}`;
 
   const scaleFirst = () => state.settings.timeOnScale !== false;
-  /* recipe card helpers: steps stay open by default; Keep screen on holds a Wake Lock only while Brew is showing */
-  let stepsOpen = true, keepOn = false, lock = null;
+  /* keep screen on holds a Wake Lock only while Brew is showing */
+  let keepOn = false, lock = null;
   const wakeOk = () => { try { return !!(navigator.wakeLock && navigator.wakeLock.request); } catch (e) { return false; } };
   async function holdLock() { if (!keepOn || !wakeOk() || lock) return; try { lock = await navigator.wakeLock.request('screen'); lock.addEventListener('release', () => { lock = null; }); } catch (e) { lock = null; } }
   function dropLock() { try { lock && lock.release(); } catch (e) { /* ignore */ } lock = null; }
-  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { if (keepOn && current.name === '') holdLock(); } else dropLock(); });
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') {
+      if (keepOn && current.name === '') holdLock();
+      expirePending().then(() => { if (current.name === '' && pendings().length) A.rerender(); maybePrompt(); });
+    } else dropLock();
+  });
+  function brewingView(b) {
+    const bean = beanOf(b.beanId) || { name: b.beanName || 'House recipe' };
+    const o = { method: b.method, brewer: b.brewer, doseG: +b.doseG, waterG: +b.waterG, ratio: b.ratio || b.waterG / b.doseG, tempC: b.tempC, schedule: C().schedule(b.method, +b.doseG, +b.waterG) };
+    return html`<section class="hero-dots bw">
+        <div class="brewing inv" id="b-brewing"><div class="lbl bl1"><span class="live">BREWING</span><span class="bn">${bean.name.toUpperCase()}</span><span class="bs">STARTED ${hm(b.at)}</span></div>
+          <div class="grid2"><button class="btn primary" data-act="rate-now" data-v="${b.id}">Rate it now</button><button class="btn" data-act="pend-discard" data-v="${b.id}">Discard</button></div></div>
+        <div class="rcard" id="b-card">${rcard(o, true)}</div>
+      </section>`;
+  }
   function brewView() {
-    const m = KB().methods[draft.method];
-    if (!m.brewers.includes(draft.brewer)) draft.brewer = m.brewers[0];
-    const noBags = !state.beans.length;
-    return html`<section class="hero-dots">
+    const live = livePending(); if (live) return brewingView(live);
+    const noBags = !state.beans.length, wait = waitingPending();
+    return html`<section class="hero-dots bw">
+        ${wait ? html`<div class="pbanner" id="b-banner"><span>Your ${hm(wait.at)} brew is waiting for a rating</span><span class="pb"><button class="tbtn" data-act="rate-now" data-v="${wait.id}">Rate</button><button class="tbtn" data-act="banner-dismiss" data-v="${wait.id}">Dismiss</button></span></div>` : ''}
+        ${state.beans.some(b => b.sample) ? html`<div class="samplebar"><span>Sample bags, not yours.</span><button class="btn sm" data-act="remove-sample">Remove</button></div>` : ''}
+        ${noBags ? html`<div class="prompt">${U.mug(true)}<div class="stack"><button class="btn primary sm" data-act="add-bag">Add your first bag</button><button class="btn sm" data-act="load-sample">Try sample data</button></div></div>` : ''}
         <div id="b-cart"></div>
-        <div class="personaw"><span id="b-mug"></span><p class="persona" id="b-persona"></p></div>
-        ${state.beans.some(b => b.sample) ? html`<div class="samplebar"><span>These are sample bags, not yours.</span><button class="btn sm" data-act="remove-sample">Remove sample data</button></div>` : ''}
-        ${noBags ? html`<div class="prompt"><button class="btn primary sm" data-act="add-bag">Add your first bag</button><button class="btn sm" data-act="load-sample">Try sample data</button></div>` : ''}
-        <div class="seg methods" role="group" aria-label="Method">${Object.entries(KB().methods).map(([k, v]) => html`<button data-act="method" data-v="${k}" aria-pressed="${pr(k === draft.method)}">${U.methodIcon(k)}<span>${v.label}</span></button>`)}</div>
-        <label class="brewer"><span class="sr">Brewer</span><select id="brewer">${m.brewers.map(b => html`<option ${b === draft.brewer ? raw('selected') : ''}>${b}</option>`)}</select>${U.icon('down')}</label>
+        <div class="amt" id="b-amt"><span class="lbl">CUP</span><div class="stepper"><button class="sqb" data-step="-10" aria-label="Less, 10 millilitres">${icon('minus')}</button><label class="mlv"><span class="sr">Cup size in millilitres</span><input id="b-ml-in" class="doto" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="4" autocomplete="off" value="${draft.ml}"><span class="lbl">ML</span></label><button class="sqb" data-step="10" aria-label="More, 10 millilitres">${icon('plus')}</button></div></div>
+        <div class="chips amtchips" role="group" aria-label="Quick volumes">${[250, 300, 350, 500].map(v => html`<button class="chip" data-act="vol-set" data-v="${v}" aria-pressed="${pr(v === draft.ml)}">${v}</button>`)}</div>
+        <div class="rcard" id="b-card"></div>
       </section>
-      <section class="sec tight"><div class="lbl">01 / VOLUME</div>${dialHtml()}
-        <div class="chips center" role="group" aria-label="Quick volumes">${[250, 300, 350, 500].map(v => html`<button class="chip" data-act="vol-set" data-v="${v}" aria-pressed="${pr(v === draft.ml)}">${v}</button>`)}</div></section>
-      <section class="sec"><div class="lbl">02 / DOSE</div>
-        <div class="dose"><span class="doto" id="b-dose">0</span><span class="unit lbl">G</span></div>
-        <div class="data dline" id="b-dline"></div>
-        <div class="strength"><div class="srow"><span class="lbl">Lighter</span><span class="data" id="b-ratio"></span><span class="lbl">Stronger</span></div>
-          ${U.detent({ key: 'strength', n: 7, index: 3, aria: 'Strength, lighter to stronger' })}
-          <button class="tbtn" data-act="ratio-reset" id="ratio-reset" hidden>Reset strength</button></div></section>
-      <section class="sec"><div class="lbl">03 / GRIND</div><div id="b-grind"></div></section>
-      <section class="sec"><div class="lbl">04 / RECIPE</div>${wakeOk() ? html`<div class="setrow wl"><span id="wl-l"><b>Keep screen on</b><span class="small muted">Holds the screen awake while you brew.</span></span><button class="switch" role="switch" id="b-wl" aria-checked="${pr(keepOn)}" aria-labelledby="wl-l" data-act="keep-on"><i></i></button></div>` : ''}<div id="b-recipe"></div></section>
-      <div class="actionbar">${scaleFirst() ? html`<button class="btn primary block" data-act="log">Log this brew</button><button class="tbtn" data-act="start">Use the in-app timer</button>` : html`<button class="btn primary block" data-act="start">${icon('play')} Start brew</button><button class="tbtn" data-act="log">Log without timer</button>`}</div>`;
+      <div class="actionbar"><button class="btn primary block" data-act="brewing-now">Brewing now</button>${scaleFirst() ? html`<button class="tbtn sm" data-act="start">Use the in-app timer</button>` : ''}</div>`;
+  }
+  function setVol(ml) {
+    ml = clamp(Math.round(ml), 100, 1000); if (ml === draft.ml) return;
+    draft.ml = ml; const i = $('#b-ml-in'); if (i) i.value = ml;
+    if (ml % 10 === 0) haptic(4);
+    brewOut();
   }
   function brewOut() {
+    if (!$('#b-amt')) return;
     const p = plan(), g = p.grind;
-    if (!$('#b-dose')) return;
     set($('#b-cart'), cartridge(p.bean)); U.lazy($('#b-cart'), scope);
-    $('#b-persona').textContent = persona(p);
-    set($('#b-mug'), p.bean ? '' : U.mug(true));
-    $('#b-dose').textContent = p.doseG.toFixed(1);
-    $('#b-dose').setAttribute('aria-label', p.doseG.toFixed(1) + ' grams of coffee');
-    $('#b-dline').textContent = 'WATER ' + p.waterG + ' G · RATIO 1:' + p.ratio.toFixed(1) + ' · ' + p.tempC + ' °C';
-    $('#b-ratio').textContent = '1:' + p.ratio.toFixed(1);
-    const near = RATIOS.reduce((bi, r, i) => (Math.abs(r - p.ratio) < Math.abs(RATIOS[bi] - p.ratio) ? i : bi), 0);
-    U.paintDetent($('.detent[data-d=strength]'), near);
-    $('#ratio-reset').hidden = draft.ratio == null;
-    const grindText = p.bean && p.bean.shopGrind ? 'Ground at the café: ' + C().shopText(p.bean.shopGrind).replace(/^for /, 'for ') + '.' : g.reason;
-    set($('#b-grind'), html`<p class="grind">${grindText}</p>${g.ask ? html`<p class="grind next">${g.ask}</p>` : ''}${g.source !== 'shop' && g.clicks != null ? html`<p class="grind next">${g.clicks} ${g.grinder.unit === 'clicks' ? 'clicks' : 'on the dial'} at home.</p>` : ''}`);
-    set($('#b-recipe'), html`${timeline(p)}<details class="steps" ${stepsOpen ? raw('open') : ''}><summary>${stepsOpen ? 'Hide steps' : 'Show steps'}</summary><ol>${p.steps.map(st => html`<li><time>${C().fmtTime(st.atS)}</time><span><b>${st.label}</b><br><span class="note-line">${st.note}</span></span><span class="w data">${st.toG ? st.toG + ' g' : ''}</span></li>`)}</ol>${KB().methods[p.method].tips ? html`<p class="note-line">${KB().methods[p.method].tips[0]}</p>` : ''}</details>`);
-    const m = $('#b-mode'); if (m) m.innerHTML = 'ML &middot; ' + (p.mode === 'cup' ? 'IN CUP' : 'WATER');
+    const mi = $('#b-ml-in'); if (mi && document.activeElement !== mi) mi.value = draft.ml;
+    $$('[data-act=vol-set]').forEach(b => b.setAttribute('aria-pressed', pr(+b.dataset.v === draft.ml)));
+    let grindText = p.bean && p.bean.shopGrind ? 'Ground at the café: ' + C().shopText(p.bean.shopGrind).replace(/^for /, 'for ') + '.' : g.reason;
+    if (g.ask) grindText += ' ' + g.ask; else if (g.source !== 'shop' && g.clicks != null) grindText += ' ' + g.clicks + ' ' + (g.grinder.unit === 'clicks' ? 'clicks' : 'on the dial') + ' at home.';
+    set($('#b-card'), rcard({ method: p.method, brewer: draft.brewer, doseG: p.doseG, waterG: p.waterG, ratio: p.ratio, tempC: p.tempC, schedule: p.schedule, grindText }, false));
     saveDraft();
   }
   function newBrew(p) {
@@ -279,7 +213,7 @@
   function openPicker() {
     const cur = currentBean();
     const row = b => html`<button class="pickrow" data-pick="${b.id}" aria-pressed="${pr(cur && cur.id === b.id)}">${sq(b)}<span class="ct"><b>${b.name}</b><span class="lbl">${b.roaster || 'No roaster'}</span></span><span class="cm">${days(b) != null ? html`${U.freshMeter(days(b))}<span class="lbl">DAY ${days(b)}</span>` : ''}</span></button>`;
-    const s = sheet({ title: 'Choose a bag', body: html`${active().length ? '' : html`<div class="pickempty">${U.mug(true)}<p>No bags yet. Add the one you\u2019re drinking, or brew the house recipe.</p></div>`}<div class="picklist">${active().map(row)}<button class="pickrow" data-pick="none" aria-pressed="${pr(!cur)}"><span class="sq house" aria-hidden="true"></span><span class="ct"><b>No bag: house recipe</b><span class="lbl">Just the calculator</span></span></button></div><div class="stack pickadd"><button class="btn block" data-pick="add">${icon('plus')} Add a bag</button></div>`, cls: 'short' });
+    const s = sheet({ title: 'Choose a bag', body: html`${active().length ? '' : html`<div class="pickempty">${U.mug(true)}<p>No bags yet. Add the one you’re drinking, or brew the house recipe.</p></div>`}<div class="picklist">${active().map(row)}<button class="pickrow" data-pick="none" aria-pressed="${pr(!cur)}"><span class="sq house" aria-hidden="true"></span><span class="ct"><b>No bag: house recipe</b><span class="lbl">Just the calculator</span></span></button></div><div class="stack pickadd"><button class="btn block" data-pick="add">${icon('plus')} Add a bag</button></div>`, cls: 'short' });
     s.el.addEventListener('click', e => {
       const t = e.target.closest('[data-pick]'); if (!t) return;
       const v = t.dataset.pick;
@@ -287,20 +221,68 @@
       draft.beanId = v; draft.ratio = null; saveDraft(); s.close(); haptic(6); brewOut();
     });
   }
+  /* method and brewer live in a sheet so the main screen stays about the cup */
+  function openMethodSheet() {
+    const body = () => { const m = KB().methods[draft.method]; return html`<div class="lbl sub">METHOD</div><div class="seg" role="group" aria-label="Method">${Object.entries(KB().methods).map(([k, v]) => html`<button data-m="${k}" aria-pressed="${pr(k === draft.method)}">${U.methodIcon(k)}<span>${v.label}</span></button>`)}</div>
+      <div class="lbl sub">BREWER</div><div class="chips" role="group" aria-label="Brewer">${m.brewers.map(b => html`<button class="chip" data-br="${b}" aria-pressed="${pr(b === draft.brewer)}">${b}</button>`)}</div>
+      <p class="note-line">${draft.method === 'pourover' ? 'Pour over is the default. The schedule adapts for steeped methods.' : 'Steeped method. The schedule shows the steep steps. Switch back to Pour over any time.'}</p>`; };
+    if (!KB().methods[draft.method].brewers.includes(draft.brewer)) draft.brewer = KB().methods[draft.method].brewers[0];
+    const s = sheet({ title: 'Method', body: body(), footer: html`<button class="btn primary" data-close>Done</button>`, cls: 'short', onClose: () => { saveDraft(); brewOut(); } });
+    s.el.addEventListener('click', e => {
+      const m = e.target.closest('[data-m]'), b = e.target.closest('[data-br]');
+      if (m) { draft.method = m.dataset.m; draft.brewer = KB().methods[draft.method].brewers[0]; draft.ratio = null; haptic(6); s.render(body()); brewOut(); }
+      else if (b) { draft.brewer = b.dataset.br; haptic(6); s.render(body()); brewOut(); }
+    });
+  }
+  /* strength: the detent scale lives here, not on the main screen */
+  function openRatioSheet() {
+    const nearIdx = r => RATIOS.reduce((bi, x, i) => (Math.abs(x - r) < Math.abs(RATIOS[bi] - r) ? i : bi), 0), p = plan();
+    const s = sheet({ title: 'Strength', body: html`<p class="lead">Ratio is water to coffee. A smaller number brews stronger.</p><div class="strength"><div class="srow"><span class="lbl">Lighter</span><span class="data" id="rs-ratio">1:${p.ratio.toFixed(1)}</span><span class="lbl">Stronger</span></div>${U.detent({ key: 'strength', n: 7, index: nearIdx(p.ratio), aria: 'Strength, lighter to stronger' })}</div>
+      <p class="note-line" id="rs-note"></p><button class="tbtn" id="ratio-reset" ${draft.ratio == null ? raw('hidden') : ''}>Reset to the recommended ratio</button>`, footer: html`<button class="btn primary" data-close>Done</button>`, cls: 'short', onClose: () => brewOut() });
+    const paint = () => { const q = plan(); $('#rs-ratio', s.el).textContent = '1:' + q.ratio.toFixed(1); $('#rs-note', s.el).textContent = 'Recommended for this bag: 1:' + q.defaultRatio.toFixed(1) + '.'; $('#ratio-reset', s.el).hidden = draft.ratio == null; U.paintDetent($('.detent', s.el), nearIdx(q.ratio)); };
+    paint();
+    s.el.addEventListener('detent', () => setTimeout(paint, 0));
+    s.el.addEventListener('click', e => { if (e.target.closest('#ratio-reset')) { draft.ratio = null; paint(); brewOut(); } });
+  }
   Object.assign(B.acts, {
     'bag-picker': openPicker,
-    'keep-on': el => { keepOn = !keepOn; el.setAttribute('aria-checked', String(keepOn)); if (keepOn) holdLock(); else dropLock(); haptic(6); },
+    'method-sheet': openMethodSheet,
+    'ratio-sheet': openRatioSheet,
+    'keep-on': el => { keepOn = !keepOn; el.setAttribute('aria-pressed', String(keepOn)); if (keepOn) holdLock(); else dropLock(); haptic(6); },
     'set-scale': el => { db.settings.set({ timeOnScale: el.dataset.v === 'true' }); state.settings = db.settings.get(); A.rerender(); },
+    'set-method': el => { db.settings.set({ defaultMethod: el.dataset.v }); state.settings = db.settings.get(); draft.method = el.dataset.v; draft.brewer = ''; draft.ratio = null; saveDraft(); A.rerender(); },
     orig: el => { const on = el.getAttribute('aria-pressed') !== 'true'; el.setAttribute('aria-pressed', String(on)); $('#gallery').classList.toggle('orig', on); },
-    method: el => { draft.method = el.dataset.v; draft.brewer = ''; draft.ratio = null; A.rerender(); },
     'vol-set': el => setVol(+el.dataset.v),
-    mode: () => { draft.mode = modeOf() === 'water' ? 'cup' : 'water'; setVol(draft.ml, true); },
-    'ratio-reset': () => { draft.ratio = null; brewOut(); },
+    'brewing-now': async () => { const b = newBrew(plan()); b.pending = true; await A.saveBrew(b); haptic(6); A.rerender(); },
+    'rate-now': el => { const b = state.brews.find(x => x.id === el.dataset.v); if (b) A.openQuick(b); },
+    'pend-discard': el => A.deleteBrewUndo(el.dataset.v, 'Brew discarded.'),
+    'banner-dismiss': el => { flag(el.dataset.v, 2); A.rerender(); },
     start: () => { const p = plan(), d = newBrew(p); haptic(6); B.rate.openTimer({ bean: p.bean, method: p.method, doseG: p.doseG, waterG: p.waterG, steps: p.steps, draft: d }); },
-    log: () => A.rate(newBrew(plan()), true),
     'add-bag': () => B.rate.openBeanForm(null),
-    'open-brew': el => A.rate(state.brews.find(b => b.id === el.dataset.v), false)
+    'open-brew': el => { const b = state.brews.find(x => x.id === el.dataset.v); if (b && b.pending) A.openQuick(b); else A.rate(b, false); }
   });
+  /* the cup size: the number is typeable; minus and plus step by 10 and repeat while held */
+  (function amount() {
+    let t = null, iv = null;
+    const stop = () => { clearTimeout(t); clearInterval(iv); t = iv = null; };
+    const step = d => setVol(Math.round((draft.ml + d) / 10) * 10);
+    document.addEventListener('pointerdown', e => {
+      const b = e.target.closest && e.target.closest('[data-step]'); if (!b) return;
+      if (e.pointerType === 'mouse' && e.button !== 0) return;
+      const d = +b.dataset.step; stop(); step(d); t = setTimeout(() => { iv = setInterval(() => step(d), 90); }, 420);
+    });
+    ['pointerup', 'pointercancel'].forEach(k => document.addEventListener(k, stop)); window.addEventListener('blur', stop);
+    document.addEventListener('contextmenu', e => { if (e.target.closest && e.target.closest('[data-step]')) e.preventDefault(); });
+    document.addEventListener('click', e => { const b = e.target.closest && e.target.closest('[data-step]'); if (b && e.detail === 0) step(+b.dataset.step); });
+    document.addEventListener('focusin', e => { if (e.target.id === 'b-ml-in') e.target.select(); });
+    document.addEventListener('input', e => {
+      if (e.target.id !== 'b-ml-in') return;
+      e.target.value = e.target.value.replace(/\D/g, '').slice(0, 4);
+      const v = +e.target.value; if (v >= 100 && v <= 1000 && v !== draft.ml) { draft.ml = v; brewOut(); }
+    });
+    document.addEventListener('focusout', e => { if (e.target.id === 'b-ml-in') { const v = clamp(+e.target.value || draft.ml, 100, 1000); draft.ml = v; e.target.value = v; brewOut(); } });
+    document.addEventListener('keydown', e => { if (e.target.id === 'b-ml-in' && e.key === 'Enter') e.target.blur(); });
+  })();
 
   /* ---------- Shelf and bag detail ---------- */
   function shelfView() {
@@ -447,9 +429,9 @@
     'brew-del': async el => { await A.deleteBrewUndo(el.dataset.v); }
   });
   /* delete a cup now, with an Undo toast; the rating sheet's Delete button uses the same path */
-  A.deleteBrewUndo = async id => {
+  A.deleteBrewUndo = async (id, msg) => {
     const snap = await A.removeBrew(id); haptic(10); A.rerender();
-    U.undoToast('Cup deleted.', async () => { await A.restoreBrew(snap); A.rerender(); toast('Cup restored.'); });
+    U.undoToast(msg || 'Cup deleted.', async () => { await A.restoreBrew(snap); A.rerender(); toast(msg ? 'Brew restored.' : 'Cup restored.'); });
   };
   (function swipe() {
     let row = null, x0 = 0, y0 = 0, dx = 0, base = 0, moved = false, id = null, swipedAt = 0;
@@ -503,7 +485,8 @@
       ${canInstall() ? html`<button class="instrow" data-act="install">${icon('download')}<span class="ct"><b>Install Bloom</b><span class="small muted">Open it like any other app, even offline</span></span>${icon('chev')}</button>` : ''}
       <section class="sec"><div class="lbl">APPEARANCE</div><div class="seg three" role="group" aria-label="Theme">${[['auto', 'Auto'], ['light', 'Light'], ['dark', 'Dark']].map(([k, l]) => html`<button data-act="theme" data-v="${k}" aria-pressed="${pr(theme === k)}"><span>${l}</span></button>`)}</div></section>
       <section class="sec"><div class="lbl">BREW DEFAULTS</div>
-        <div class="setrow"><span id="sc-l"><b>I time brews on my scale</b><span class="small muted">On: Log this brew is the main button and the in-app timer is the fallback.</span></span><button class="switch" role="switch" aria-checked="${pr(s.timeOnScale !== false)}" aria-labelledby="sc-l" data-act="set-scale" data-v="${s.timeOnScale !== false ? 'false' : 'true'}"><i></i></button></div>
+        <div class="setrow"><span id="sc-l"><b>I time brews on my scale</b><span class="small muted">On: the in-app timer shows as a small link under Brewing now. Off: it is hidden.</span></span><button class="switch" role="switch" aria-checked="${pr(s.timeOnScale !== false)}" aria-labelledby="sc-l" data-act="set-scale" data-v="${s.timeOnScale !== false ? 'false' : 'true'}"><i></i></button></div>
+        <div class="setrow col"><span class="lbl" id="dm-l">Default method</span><div class="seg three" role="group" aria-labelledby="dm-l">${Object.entries(KB().methods).map(([k, m]) => html`<button data-act="set-method" data-v="${k}" aria-pressed="${pr((s.defaultMethod || 'pourover') === k)}"><span>${m.label}</span></button>`)}</div></div>
         <div class="setrow"><span id="sw-l"><b>Volume is the coffee in the cup</b><span class="small muted">Off means the volume is the water you pour.</span></span><button class="switch" role="switch" aria-checked="${pr(s.volumeMode === 'cup')}" aria-labelledby="sw-l" data-act="set-mode" data-v="${s.volumeMode === 'cup' ? 'water' : 'cup'}"><i></i></button></div>
         ${Object.entries(KB().methods).map(([k, m]) => html`<div class="setrow two"><span class="lbl">${m.label}</span><label class="mini"><span class="lbl">Ratio 1:</span><input type="number" step="0.1" inputmode="decimal" data-set="methods.${k}.ratio" placeholder="${C().n(m.ratio, 16.7)}" value="${s.methods[k].ratio == null ? '' : s.methods[k].ratio}"></label><label class="mini"><span class="lbl">Temp °C</span><input type="number" inputmode="numeric" data-set="methods.${k}.tempC" placeholder="${C().n(m.tempC, 94)}" value="${s.methods[k].tempC == null ? '' : s.methods[k].tempC}"></label></div>`)}
         <p class="small muted">Roast level adjusts these for each bag.</p></section>
@@ -586,7 +569,7 @@
     $$('.tab').forEach(t => t.setAttribute('aria-current', t.dataset.tab === tab ? 'page' : 'false'));
     $('#app').classList.toggle('wide', name === 'insights');
     B.ui.lazy(main, scope);
-    if (!name) { bindDial(main); brewOut(); }
+    if (!name) brewOut();
     if (name === 'settings') afterSettings();
     if (name === 'learn' && !parts[1] && B.globe) B.globe.mount(main, scope);
     if (keepScroll) window.scrollTo(0, y); else if (name !== current.name || parts.join('/') !== current.path) window.scrollTo(0, 0);
@@ -604,7 +587,6 @@
     if (el.closest('.sheet')) return; // sheets handle their own buttons
     B.acts[el.dataset.act](el, e);
   });
-  document.addEventListener('toggle', e => { if (e.target.matches && e.target.matches('.steps')) { stepsOpen = e.target.open; const sm = e.target.querySelector('summary'); if (sm) sm.textContent = stepsOpen ? 'Hide steps' : 'Show steps'; } }, true);
   document.addEventListener('detent', e => {
     if (e.detail.key === 'strength') { draft.ratio = RATIOS[e.detail.index]; brewOut(); }
   });
@@ -614,8 +596,7 @@
   });
   document.addEventListener('change', async e => {
     const t = e.target;
-    if (t.id === 'brewer') { draft.brewer = t.value; saveDraft(); }
-    else if (t.dataset.set) {
+    if (t.dataset.set) {
       const path = t.dataset.set.split('.'), s = db.settings.get();
       if (path.length === 1) s[path[0]] = t.value; else s.methods[path[1]][path[2]] = t.value === '' ? null : +t.value;
       db.settings.set(s); state.settings = db.settings.get();
@@ -633,8 +614,10 @@
     set($('#tabs'), html`${TABS.map(([h, l, k]) => html`<a class="tab" data-tab="${k}" href="#/${h}">${icon(k)}<span>${l}</span></a>`)}`);
     applyTheme(db.ls.get('theme', 'auto'));
     try { await load(); } catch (e) { set($('#main'), emptyBlock('cup', 'Bloom needs browser storage to keep your notebook. Try a normal (not private) window.', '')); return; }
+    await expirePending();
     window.addEventListener('hashchange', route);
     route();
+    maybePrompt();
     if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js').catch(() => {});
   }
   boot();

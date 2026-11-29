@@ -113,6 +113,21 @@
       { label: 'Drawdown', atS: 150, toG: null, note: 'Aim to be done between 3:00 and 3:30.', lap: 'Drawdown done' }
     ];
   }
+  /* the schedule as a table for the Brew screen: one row per pour (or step) with the amount added, the running total on the scale and the wait
+     until the next row. Built from recipe() so the timer and the table can never disagree. */
+  function schedule(method, dose, water) {
+    const st = recipe(method, dose, water);
+    if (method === 'pourover') {
+      const p = [{ label: 'Bloom', atS: st[0].atS, to: st[0].toG }, { label: 'Pour 2', atS: st[2].atS, to: st[2].toG }, { label: 'Pour 3', atS: st[3].atS, to: st[3].toG }];
+      const rows = p.map((r, i) => ({ label: r.label, atS: r.atS, addG: r.to - (i ? p[i - 1].to : 0), toG: r.to, waitS: p[i + 1] ? p[i + 1].atS - r.atS : null, after: p[i + 1] ? '' : 'swirl' }));
+      const [lo, hi] = [180, 210];
+      return { rows, end: 'Drawdown done by ' + fmtTime(lo) + ' to ' + fmtTime(hi), endS: [lo, hi] };
+    }
+    const names = method === 'frenchpress' ? ['Add water', 'Break crust', 'Settle', 'Plunge', 'Pour off'] : ['Add water', 'Swirl', 'Press'];
+    const rows = st.map((r, i) => ({ label: names[i], atS: r.atS, addG: i === 0 ? r.toG : null, toG: i === 0 ? r.toG : null, waitS: st[i + 1] ? st[i + 1].atS - r.atS : null, after: '' }));
+    const last = st[st.length - 1].atS + (method === 'frenchpress' ? 30 : 30);
+    return { rows, end: (method === 'frenchpress' ? 'Poured off by ' : 'Press done by ') + fmtTime(last), endS: [last, last] };
+  }
   const targetTotal = method => (methodOf(method).targetTotalS || [180, 210]).map(Number);
 
   /* freshness cue from days off roast */
@@ -187,5 +202,5 @@
   }
 
   B.calc = { beanGrind, n, round, clamp, fmtTime, parseTime, daysBetween, grinderByName, clicksToIndex, indexToClicks, stepClicks, nearestDescriptor, descriptorIndex, shopIndex, shopKey,
-    normGrind, askStep, shopText, isCafe, ratioFor, tempFor, retained, solve, recipe, targetTotal, freshness, suggestGrind };
+    normGrind, askStep, shopText, isCafe, ratioFor, tempFor, retained, solve, recipe, schedule, targetTotal, freshness, suggestGrind };
 })();

@@ -36,6 +36,7 @@
     mail: '<rect x="3" y="5" width="18" height="14" rx="1"/><path d="M3 7l9 6 9-6"/>',
     heart: '<path d="M12 20s-8-4.500-8-11a4.500 4.500 0 0 1 8-2.800A4.500 4.500 0 0 1 20 9c0 6.500-8 11-8 11z"/>',
     download: '<path d="M12 3v12M7 10.500l5 5 5-5M5 20h14"/>', globe: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18"/>', check: '<path d="M5 12.500l4.500 4.500L19 7"/>',
+    wake: '<circle cx="12" cy="12" r="4"/><path d="M12 3v2.500M12 18.500V21M3 12h2.500M18.500 12H21M5.600 5.600l1.800 1.800M16.600 16.600l1.800 1.800M5.600 18.400l1.800-1.800M16.600 7.400l1.800-1.800"/>', minus: '<path d="M5 12h14"/>',
     lap: '<path d="M5 21V4M5 4h12l-2 4 2 4H5"/>', stop: '<rect x="6" y="6" width="12" height="12" rx="1"/>'
   };
   const icon = name => raw('<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">' + (P[name] || '') + '</svg>');

@@ -102,6 +102,21 @@
     return { points: pts, band: [lo, hi], takeaway: ys[0] === ys[ys.length - 1] ? 'No freshness pattern yet.' : 'Your best cups came ' + (lo === hi ? lo + ' days' : lo + ' to ' + hi + ' days') + ' after roast.' };
   }
 
+  /* Bags that left the shelf as Tossed (stale, gone off, not liked), counted apart from Finished. The sentence only appears with two or more, and only claims what the roast dates support. */
+  function tossLine(c) {
+    const tossed = c.beans.filter(b => b.status === 'tossed'), n = tossed.length;
+    const days = tossed.map(b => (b.endedAt ? C().daysBetween(b.roastDate, b.endedAt) : null)).filter(d => d != null && d >= 0);
+    const out = { tossed: n, finished: c.beans.filter(b => b.status === 'finished').length, line: '' };
+    if (n < 2) return out;
+    const word = k => (k === 2 ? 'both' : 'all');
+    const min = days.length ? Math.min(...days) : null, thr = min == null ? null : [60, 45, 30, 21, 14].find(x => min > x);
+    if (days.length < 2) out.line = 'Tossed ' + n + ' bags.';
+    else if (thr && days.length === n) out.line = 'Tossed ' + n + ' bags, ' + word(n) + ' past day ' + thr + '.';
+    else if (thr) out.line = 'Tossed ' + n + ' bags. The ' + days.length + ' with roast dates were ' + word(days.length) + ' past day ' + thr + '.';
+    else out.line = 'Tossed ' + n + ' bags, after ' + min + ' to ' + Math.max(...days) + ' days off roast.';
+    return out;
+  }
+
   /* ---------- issues, accuracy, palate ---------- */
   function issueStats(c) {
     const tally = new Map(), withs = new Map();
@@ -318,5 +333,5 @@
     return lines.join('\n');
   }
 
-  B.insights = { MIN_N, mean, r1, quantile, shrink, canon, familyOf, ctx, overview, favourites, topNotes, leaders, sweetSpots, freshnessCurve, issueStats, noteAccuracy, palate, discovery, statsFor, beanStats, diagnose, roasterNote, mapPoint, tastedSet, list, lc, mLabel, total };
+  B.insights = { tossLine, MIN_N, mean, r1, quantile, shrink, canon, familyOf, ctx, overview, favourites, topNotes, leaders, sweetSpots, freshnessCurve, issueStats, noteAccuracy, palate, discovery, statsFor, beanStats, diagnose, roasterNote, mapPoint, tastedSet, list, lc, mLabel, total };
 })();

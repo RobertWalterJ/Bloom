@@ -35,6 +35,7 @@
     chev: '<path d="M9 5l7 7-7 7"/>', down: '<path d="M6 9l6 6 6-6"/>', copy: '<rect x="8" y="8" width="12" height="12" rx="1"/><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3"/>',
     mail: '<rect x="3" y="5" width="18" height="14" rx="1"/><path d="M3 7l9 6 9-6"/>',
     heart: '<path d="M12 20s-8-4.500-8-11a4.500 4.500 0 0 1 8-2.800A4.500 4.500 0 0 1 20 9c0 6.500-8 11-8 11z"/>',
+    download: '<path d="M12 3v12M7 10.500l5 5 5-5M5 20h14"/>', globe: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18"/>', check: '<path d="M5 12.500l4.500 4.500L19 7"/>',
     lap: '<path d="M5 21V4M5 4h12l-2 4 2 4H5"/>', stop: '<rect x="6" y="6" width="12" height="12" rx="1"/>'
   };
   const icon = name => raw('<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">' + (P[name] || '') + '</svg>');
@@ -71,6 +72,18 @@
   function toast(msg) {
     const el = document.createElement('div'); el.className = 'toast'; el.textContent = msg; $('#toasts').appendChild(el);
     setTimeout(() => el.remove(), 3200);
+  }
+
+  /* a toast with an Undo button (about 6 s). It sits above the tab bar so a thumb can reach it. onUndo may be async. */
+  function undoToast(msg, onUndo, ms = 6000) {
+    let box = $('#undo-toasts'); if (!box) { box = document.createElement('div'); box.id = 'undo-toasts'; box.setAttribute('aria-live', 'polite'); document.body.appendChild(box); }
+    const el = document.createElement('div'); el.className = 'toast act';
+    set(el, html`<span>${msg}</span><button type="button" class="undo">Undo</button>`);
+    let t; const kill = () => { clearTimeout(t); el.remove(); };
+    $('.undo', el).addEventListener('click', async () => { kill(); haptic(6); await onUndo(); });
+    while (box.children.length >= 2) box.firstChild.remove(); /* at most two at once */
+    box.appendChild(el); t = setTimeout(kill, ms);
+    return { dismiss: kill };
   }
 
   /* ---------- sheets: each owns a history entry so the Android back button closes the top one ---------- */
@@ -287,7 +300,7 @@
   }
   const segBar = parts => raw(`<div class="segbar" role="img" aria-label="${esc(parts.map(p => p.label + ' ' + p.pct + '%').join(', '))}">${parts.map(p => `<i class="${pat(p.pat)}" style="flex:${p.w}" title="${esc(p.label)}"></i>`).join('')}</div>`);
 
-  B.ui = { $, $$, esc, raw, html, set, Raw, icon, methodIcon, toast, sheet, confirm, closeAll, lazy, release, md, haptic, clamp,
+  B.ui = { $, $$, esc, raw, html, set, Raw, icon, methodIcon, toast, undoToast, sheet, confirm, closeAll, lazy, release, md, haptic, clamp,
     dateStr, dayLabel, shortDate, timeLabel, clock24, monoDay, famPat, notePat, bagPat, pat, svgPat, PATNAMES,
     mug, dotRow, freshMeter, freshLevel, fiveDots, ratingDots, scoreSegs, detent, paintDetent, ring, emptyArt, dotPlot, rangeTrack, dotColumns, segBar };
 })();

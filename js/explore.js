@@ -73,6 +73,7 @@
       ${untried.length ? html`<p class="small muted">Not brewed yet: ${I().list(untried.map(r => r.name))}.</p>` : ''}`;
 
     const freshBody = fresh.need ? locked(fresh.need) : html`<p class="takeaway">${fresh.takeaway}</p>${U.dotPlot({ points: fresh.points, trend: bins(fresh.points), win: [7, 30], fmt: v => Math.round(v) + ' d', xmin: 0, title: 'Days off roast against rating', desc: fresh.takeaway + ' The shaded band marks the 7 to 30 day window.' })}<p class="small muted">Shaded band: the 7 to 30 day window.</p>`;
+    const toss = I().tossLine(c);
 
     const wrong = issues.length ? html`<div class="wrows">${issues.slice(0, 6).map(x => html`<div class="wrow"><span class="wt"><b>${x.label}</b>${x.note ? html`<span class="lbl">${x.note.replace(/^Often with /, 'Often with: ')}</span>` : ''}</span>${U.dotRow(10, i => (i < Math.min(10, x.count) ? 'on' : 'off'), x.count + ' cups', { r: 3.4, cls: 'cnt' })}<span class="data">${x.count}</span></div>`)}</div>` : html`<p class="muted">No problems flagged yet. Nicely done.</p>`;
 
@@ -92,7 +93,7 @@
         ${isec('02', 'FAVOURITE COFFEE', favBody)}
         ${isec('03', 'YOUR TASTING NOTES', notesBody)}
         ${isec('04', 'LEADERBOARDS', boards)}
-        ${isec('05', 'FRESHNESS', freshBody)}
+        ${isec('05', 'FRESHNESS', toss.line ? html`${freshBody}<p class="takeaway">${toss.line}</p>` : freshBody)}
         ${isec('06', 'WHAT GOES WRONG', wrong)}
         ${isec('07', 'PALATE', palBody)}
         ${isec('08', 'BAG VS CUP', accBody)}
@@ -106,6 +107,40 @@
   const noteChips = list => html`<div class="chips">${list.map(n => html`<span class="chip f static"><i class="${U.pat(U.notePat(n))}"></i>${n}</span>`)}</div>`;
   const tsec = (label, title, body) => html`<section class="sec"><div class="lbl">${label}</div>${title ? html`<h3 class="h3">${title}</h3>` : ''}${body}</section>`;
 
+  /* ---------- ORIGIN ATLAS: the dot-matrix globe (js/globe.js draws it) plus an always-present list for keyboards and screen readers ---------- */
+  function atlas(kb) {
+    const by = {}; Object.entries(kb.origins).forEach(([k, v]) => (by[v.continent] = by[v.continent] || []).push(k));
+    const n = Object.keys(kb.origins).length;
+    return html`<section class="sec atlas" id="atlas"><div class="lbl">ORIGIN ATLAS</div>
+      <p class="takeaway">${n} coffee origins. Drag the globe to spin it, tap a red dot to open it.</p>
+      <div class="globe" id="globe"><canvas tabindex="0" role="img" aria-label="Dot-matrix globe of coffee origins. The origins are listed by continent below the globe."></canvas>
+        <button class="iconbtn gpause" id="globe-spin" aria-label="Pause rotation" aria-pressed="false">${icon('pause')}</button></div>
+      <p class="lbl glegend"><span class="gl-red"></span>Origin <span class="gl-belt"></span>Coffee belt, the tropics</p>
+      <div class="originlist">${Object.keys(by).sort().map(ct => html`<div class="oc"><div class="lbl">${ct}</div><div class="chips">${by[ct].sort().map(k => html`<button class="chip" data-act="origin-open" data-v="${k}">${k}</button>`)}</div></div>`)}</div></section>`;
+  }
+  let card = null;
+  /* the origin card: all of KB for one country, "In your notebook" stats, neighbours that spin the globe */
+  function originBody(name) {
+    const kb = KB(), o = kb.origins[name], S = A().state, c = I().ctx(S.beans, S.brews), st = I().statsFor(c, b => b.country === name);
+    const nb = (o.neighbours || []).filter(n => kb.origins[n]);
+    return html`<p class="lbl">${o.continent}${(o.subregions || []).length ? ' · ' + o.subregions.slice(0, 3).join(', ') : ''}</p>
+      ${noteChips(o.profile || [])}
+      <p class="lead">${o.primer}</p>
+      <section class="sec tight"><div class="lbl">AT A GLANCE</div><div class="kvs"><div class="kv"><span class="lbl">Regions</span><span>${(o.subregions || []).join(', ')}</span></div><div class="kv"><span class="lbl">Altitude</span><span>${o.altitude}</span></div><div class="kv"><span class="lbl">Harvest</span><span>${o.harvest}</span></div><div class="kv"><span class="lbl">Processes</span><span>${(o.processes || []).join(', ')}</span></div><div class="kv"><span class="lbl">Varieties</span><span>${(o.varieties || []).join(', ')}</span></div></div></section>
+      ${o.lookFor ? tsec('WHAT TO LOOK FOR', '', html`<p class="prose-p">${o.lookFor}</p>`) : ''}${o.brewTip ? tsec('BREWING TIP', '', html`<p class="prose-p">${o.brewTip}</p>`) : ''}
+      ${nb.length ? html`<section class="sec tight"><div class="lbl">NEIGHBOURS</div><div class="chips">${nb.map(n => html`<button class="chip" data-nb="${n}">${n}</button>`)}</div></section>` : ''}
+      <section class="sec tight"><div class="lbl">IN YOUR NOTEBOOK</div>${st.bags ? html`<p class="prose-p">${st.bags} ${st.bags === 1 ? 'bag' : 'bags'}, ${st.cups} ${st.cups === 1 ? 'cup' : 'cups'}${st.mean ? ', averaging ' + r1(st.mean) + ' out of 5' : ''}.</p>` : html`<p class="prose-p muted">You have not logged one of these yet.</p>`}</section>`;
+  }
+  function openOrigin(name) {
+    if (!KB().origins[name]) return;
+    if (B.globe) B.globe.focus(name);
+    if (card && !card.closed) {
+      card.render(originBody(name)); $('h2', card.el).textContent = name; card.el.setAttribute('aria-label', name); card.body.scrollTop = 0; card.el.focus({ preventScroll: true }); return;
+    }
+    card = U.sheet({ title: name, cls: 'origin', body: originBody(name), footer: html`<button class="btn primary" data-close>Done</button>`, onClose: () => { card = null; if (B.globe) B.globe.select(null); } });
+    card.el.addEventListener('click', e => { const t = e.target.closest('[data-nb]'); if (t) openOrigin(t.dataset.nb); });
+  }
+
   function learn(parts) {
     const S = A().state, c = I().ctx(S.beans, S.brews), kb = KB(), [kind, id] = [parts[0], decodeURIComponent(parts[1] || '')];
     if (kind === 'a') {
@@ -115,7 +150,7 @@
     }
     if (kind === 'origins') {
       const by = {}; Object.entries(kb.origins).forEach(([k, v]) => (by[v.continent] = by[v.continent] || []).push(k));
-      return html`<h1 class="title">Origin atlas</h1><p class="lede">Where coffee grows and what it tends to taste like.</p>${Object.keys(by).sort().map(ct => html`<section class="sec tight"><div class="lbl">${ct}</div><div class="list">${by[ct].sort().map(k => { const st = I().statsFor(c, b => b.country === k), pf = (kb.origins[k].profile || []).slice(0, 3);
+      return html`<h1 class="title">All origins</h1><p class="lede">Where coffee grows and what it tends to taste like.</p>${Object.keys(by).sort().map(ct => html`<section class="sec tight"><div class="lbl">${ct}</div><div class="list">${by[ct].sort().map(k => { const st = I().statsFor(c, b => b.country === k), pf = (kb.origins[k].profile || []).slice(0, 3);
         return html`<a class="lrow atl" href="#/learn/o/${encodeURIComponent(k)}"><span class="lb"><b>${k}</b><span class="kick">${pf.join(', ')}${st.bags ? ' · in your notebook' : ''}</span></span><span class="stripe" aria-hidden="true">${pf.map(n => html`<i class="${U.pat(U.notePat(n))}"></i>`)}</span></a>`; })}</div></section>`)}`;
     }
     if (kind === 'o') {
@@ -135,8 +170,9 @@
     if (kind === 'varieties') return html`<h1 class="title">Varieties</h1><p class="lede">The coffee plant's family tree.</p>${Object.entries(kb.varieties).map(([k, v]) => tsec(v.lineage ? v.lineage.toUpperCase() : 'VARIETY', k, html`<p class="prose-p">${v.summary} ${v.cup}</p>`))}`;
     if (kind === 'glossary') return html`<h1 class="title">Troubleshooting</h1><p class="lede">What each problem usually means, and what to try.</p>${['taste', 'flow', 'strength'].map(g => html`<section class="sec tight"><div class="lbl">${g.toUpperCase()}</div>${kb.issues.filter(x => x.group === g).map(x => html`<details class="disc"><summary><b>${x.label}</b>${icon('down')}</summary><div class="lbl sub">COMMON CAUSES</div><ul class="tight">${x.causes.map(t => html`<li>${t}</li>`)}</ul><div class="lbl sub">TRY</div><ul class="tight">${x.fixes.map(t => html`<li>${t}</li>`)}</ul></details>`)}</section>`)}`;
     return html`<h1 class="title">Learn</h1><p class="lede">Short reads for curious brewers.</p>
-      <div class="list">${kb.articles.map((a, i) => row('#/learn/a/' + a.id, String(i + 1).padStart(2, '0'), a.title, a.kicker, a.minutes + ' MIN'))}</div>
-      <section class="sec"><div class="lbl">EXPLORE</div><div class="list">${row('#/learn/origins', '↳', 'Origin atlas', Object.keys(kb.origins).length + ' origins')}${row('#/learn/processes', '↳', 'Processes', Object.keys(kb.processes).slice(0, 4).join(', ') + ' and more')}${row('#/learn/varieties', '↳', 'Varieties', Object.keys(kb.varieties).length + ' varieties')}${row('#/learn/glossary', '↳', 'Troubleshooting', 'Sour, bitter, slow, silty and more')}</div></section>`;
+      ${atlas(kb)}
+      <section class="sec"><div class="lbl">READS</div><div class="list">${kb.articles.map((a, i) => row('#/learn/a/' + a.id, String(i + 1).padStart(2, '0'), a.title, a.kicker, a.minutes + ' MIN'))}</div></section>
+      <section class="sec"><div class="lbl">EXPLORE</div><div class="list">${row('#/learn/origins', '↳', 'All origins', Object.keys(kb.origins).length + ' origins, A to Z')}${row('#/learn/processes', '↳', 'Processes', Object.keys(kb.processes).slice(0, 4).join(', ') + ' and more')}${row('#/learn/varieties', '↳', 'Varieties', Object.keys(kb.varieties).length + ' varieties')}${row('#/learn/glossary', '↳', 'Troubleshooting', 'Sour, bitter, slow, silty and more')}</div></section>`;
   }
 
   /* ---------- roaster note composer ---------- */
@@ -159,8 +195,9 @@
     'ins-method': el => { A().ui.insights.method = el.dataset.v; A().ui.insights.grinder = ''; A().ui.insights.open = ''; A().rerender(); },
     'ins-grinder': el => { A().ui.insights.grinder = el.dataset.v; A().rerender(); },
     'ins-open': el => { const u = A().ui.insights; u.open = u.open === el.dataset.v ? '' : el.dataset.v; A().rerender(); },
+    'origin-open': el => openOrigin(el.dataset.v),
     'roaster-note': el => openRoasterNote(A().state.beans.find(b => b.id === el.dataset.v))
   });
   B.views = { insights, learn };
-  B.openRoasterNote = openRoasterNote;
+  B.openRoasterNote = openRoasterNote; B.openOrigin = openOrigin;
 })();

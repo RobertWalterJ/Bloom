@@ -484,3 +484,4 @@ ul.tight { margin: 0 0 12px; padding-left: 1.1em; } ul.tight li { margin: 4px 0;
 .dose .doto { font-size: 84px; }
 .actionbar { position: fixed; left: 50%; transform: translateX(-50%); width: 100%; max-width: 560px; margin: 0; padding: 10px var(--gut) 2px; }
 #main[data-screen="brew"] { padding-bottom: calc(var(--tab) + env(safe-area-inset-bottom) + 112px); }
+.qsec { margin-top: 12px; } .sheet.quick .bmrow { min-height: 48px; } .sheet.quick .tri button { min-height: 40px; } .sheet.quick .rhead { margin-bottom: 4px; }

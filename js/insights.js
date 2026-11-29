@@ -26,7 +26,12 @@
     return noteMap;
   }
   const canon = text => { const t = String(text || '').trim(); const e = noteIndex().get(lc(t)); return e ? e.note : t; };
-  const familyOf = note => noteIndex().get(lc(note)) || { note, family: 'Other', sub: 'Other', color: '#8A8178' };
+  /* a note's flavour family: exact or alias first, then the fuzzy step (calc.noteCanon), else a custom note in family Other */
+  const familyOf = note => { const ix = noteIndex(); let e = ix.get(lc(note)); if (!e) { const c = C().noteCanon(note); e = c && ix.get(lc(c)); } return e || { note, family: 'Other', sub: 'Other', color: '#8A8178' }; };
+  /* the owner's wording as a chip label: wheel wording when it matches exactly, otherwise as typed with a capital */
+  const noteLabel = t => { t = String(t).trim(); const c = canon(t), o = c !== t ? c : t; return o.charAt(0).toUpperCase() + o.slice(1); };
+  /* a typed or pasted string to separate, de-duplicated note labels */
+  function parseNotes(text) { const seen = new Set(), out = []; C().splitNotes(text).forEach(x => { const l = noteLabel(x), k = lc(l); if (!seen.has(k)) { seen.add(k); out.push(l); } }); return out; }
 
   function ctx(beans, brews) {
     const map = new Map(beans.map(b => [b.id, b]));
@@ -362,5 +367,67 @@
     return lines.join('\n');
   }
 
-  B.insights = { tossLine, MIN_N, mean, r1, quantile, shrink, canon, familyOf, ctx, overview, favourites, topNotes, leaders, sweetSpots, freshnessCurve, issueStats, noteAccuracy, palate, discovery, bestRecipe, statsFor, hasOrigin, hasProcess, beanStats, diagnose, roasterNote, mapPoint, tastedSet, list, lc, mLabel, total };
+  /* ---------- per-bag memory: what this bag's rated pour overs say, and how the last change worked ---------- */
+  const SLOWI = ['clogged', 'slow-drawdown', 'hard-press', 'crust-wont-sink'];
+  /* 'slow', 'fast' or 'ok' for one cup: the time against the target (plus or minus 30 s) or the flow issues */
+  function flowOf(brew) {
+    const tg = C().targetTotal(brew.method || 'pourover'), t = total(brew), is = brew.issues || [];
+    if ((t && t > tg[1] + 30) || is.some(i => SLOWI.includes(i))) return 'slow';
+    if ((t && t < tg[0] - 30) || is.includes('fast-drawdown')) return 'fast';
+    return 'ok';
+  }
+  function bagProfile(bean, method, brews) {
+    method = method || 'pourover';
+    if (!bean || method !== 'pourover') return null;
+    brews = brews || (B.app && B.app.state.brews) || [];
+    const cups = brews.filter(b => b.beanId === bean.id && b.method === method && b.rating != null && !b.pending).sort((a, b) => a.at - b.at);
+    if (!cups.length) return null;
+    const tg = C().targetTotal(method), mid = (tg[0] + tg[1]) / 2, off = b => { const t = total(b); return t ? Math.abs(t - mid) : null; };
+    const closer = (a, b) => { const x = off(a), y = off(b); return x != null && y != null && x < y; };
+    /* walk the adjusted cups in order: a cup that beat the one before it keeps its changes; one that did not has its primary change set aside */
+    let base = [], failed = [], outcome = null;
+    cups.forEach((c, i) => {
+      if (!i || c.variant !== 'adjusted') return;
+      const prev = cups[i - 1], improved = c.rating > prev.rating || (c.rating >= prev.rating && closer(c, prev)), adj = c.adjustments || [], had = base.map(a => a.k);
+      let delta = adj.filter(a => !had.includes(a.k)); if (!delta.length) delta = adj;
+      if (improved) base = adj.slice(); else { if (delta[0]) failed.push(delta[0].k); base = base.filter(a => !delta.some(d => d.k === a.k)); }
+      if (i === cups.length - 1) outcome = { improved, cup: c, prev, delta };
+    });
+    const last = cups[cups.length - 1], lt = total(last), ts = cups.map(total).filter(Boolean).sort((a, b) => a - b), dx = diagnose(last, bean, {});
+    const is = last.issues || [], lab = id => lc((KB().issues.find(i => i.id === id) || { label: id }).label), isFlow = id => SLOWI.includes(id) || id === 'fast-drawdown';
+    const taste = { verdict: dx.verdict, verdictLabel: dx.verdictLabel, sour: is.includes('sour') || dx.verdict === 'under', bitter: is.includes('bitter') || is.includes('astringent'), strong: is.includes('strong'), weak: is.includes('weak'),
+      uneven: dx.verdict === 'uneven' || is.some(i => ['channeling', 'uneven-bed', 'silty'].includes(i)) };
+    const best = cups.reduce((a, b) => (b.rating >= a.rating ? b : a));
+    const evidence = 'Last cup: ' + [lt ? C().fmtTime(lt) : '', is.filter(isFlow).map(lab).join(', '), is.filter(i => !isFlow(i)).map(lab).join(' + '), last.rating].filter(Boolean).join(', ');
+    let outcomeText = '';
+    if (outcome) {
+      const a = outcome.prev, b = outcome.cup, ta = total(a), tb = total(b), noun = outcome.delta[0] ? C().leverNoun(outcome.delta[0]) : 'That change', bits = [];
+      if (ta && tb && ta !== tb) bits.push('drawdown from ' + C().fmtTime(ta) + ' to ' + C().fmtTime(tb));
+      if (a.rating !== b.rating) bits.push('the score from ' + a.rating + ' to ' + b.rating);
+      outcomeText = (bits.length ? noun + ' ' + (outcome.improved ? 'brought ' : 'took ') + bits.join(' and ') + '.' : noun + ' left the cup where it was (' + b.rating + ').') + (outcome.improved ? ' Keeping it.' : ' Going back to the previous recipe.');
+    }
+    return { method, n: cups.length, last, lastTotalS: lt, medianTotalS: ts.length ? (ts.length % 2 ? ts[(ts.length - 1) / 2] : (ts[ts.length / 2 - 1] + ts[ts.length / 2]) / 2) : null, targetS: tg,
+      flow: flowOf(last), taste, best, base, failed, outcome, outcomeText, evidence, fixed: (last.grind || {}).source !== 'home' };
+  }
+  /* the adjusted recipe for a bag's next pour over (or null), from the standard recipe for its roast */
+  function bagAdvice(bean, method, brews, settings, waterG, brewer) {
+    const profile = bagProfile(bean, method, brews); if (!profile) return { profile: null, ad: null };
+    const base = C().standardBase(bean, method, brewer, settings || B.db.settings.get(), waterG);
+    return { profile, ad: C().adapt(base, profile, bean) };
+  }
+  /* "Next time" for the diagnosis, from the same adapt logic as the Brew screen so advice never disagrees */
+  function nextAdvice(bean, method, brews, settings, waterG, brewer) {
+    const { profile, ad } = bagAdvice(bean, method, brews, settings, waterG, brewer);
+    if (!profile) return null;
+    const out = { outcome: profile.outcomeText || '', first: '', more: [] };
+    if (!ad) return out;
+    const lines = ad.changes.map(c => c.say);
+    if (ad.mode === 'repeat') { out.first = 'Repeat your best recipe: ' + ad.summary + '.'; out.more = lines; }
+    else { out.first = lines[0]; out.more = lines.slice(1); }
+    if (ad.drawdown) out.more.push(ad.drawdown.text + '.');
+    if (ad.nextBagNote) out.more.push(ad.nextBagNote);
+    return out;
+  }
+
+  B.insights = { tossLine, MIN_N, mean, r1, quantile, shrink, canon, familyOf, noteLabel, parseNotes, flowOf, bagProfile, bagAdvice, nextAdvice, ctx, overview, favourites, topNotes, leaders, sweetSpots, freshnessCurve, issueStats, noteAccuracy, palate, discovery, bestRecipe, statsFor, hasOrigin, hasProcess, beanStats, diagnose, roasterNote, mapPoint, tastedSet, list, lc, mLabel, total };
 })();

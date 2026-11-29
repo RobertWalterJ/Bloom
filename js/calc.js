@@ -89,8 +89,25 @@
     return { doseG: dose, waterG: water, bloomG: method === 'pourover' ? Math.round(dose * 2) : 0, ratio };
   }
 
-  /* recipes: steps start at atS; toG is the cumulative scale reading to reach; lap is the milestone recorded on Lap */
-  function recipe(method, dose, water) {
+  /* recipes: steps start at atS; toG is the cumulative scale reading to reach; lap is the milestone recorded on Lap.
+     o is an optional pour plan for pour over ({pours: 2 to 4 rows counting the bloom, bloomS, swirl: 'none' | 'gentle' | 'standard'});
+     without it the standard bloom plus two pours is used, so older cups and the timer never change. */
+  const LAPN = ['First', 'Second', 'Third'];
+  function pourSteps(dose, water, o) {
+    const n = Math.max(2, Math.min(4, +o.pours || 3)), bs = Math.round(o.bloomS || 45), bloom = Math.round(dose * 2), sw = o.swirl || 'none';
+    const out = [{ label: 'Bloom', atS: 0, toG: bloom, note: 'Pour ' + bloom + ' g to wet every ground' + (sw === 'gentle' ? ', then one gentle swirl.' : '.'), lap: 'Bloom ended' }];
+    const k = n - 1, gap = n === 2 ? 0 : 25, cum = n === 2 ? [water] : n === 3 ? [Math.round(water * 0.6), water] : [Math.round(water * 0.4), Math.round(water * 0.7), water];
+    let at = bs;
+    cum.forEach((g, i) => {
+      const dur = k === 1 ? Math.max(60, Math.round(water / 6)) : Math.round((g - (i ? cum[i - 1] : bloom)) / 5);
+      out.push({ label: 'Pour ' + (i + 2), atS: at, toG: g, note: (k === 1 ? 'Slow, centred circles, low and gentle, to ' : 'Small, slow circles to ') + g + ' g by ' + fmtTime(at + dur) + '.', lap: k === 1 ? 'Pour done' : LAPN[i] + ' pour done' });
+      at += Math.max(gap, dur);
+    });
+    if (sw === 'standard') { out.push({ label: 'Swirl and drain', atS: at, toG: water, note: 'A gentle swirl levels the bed.' }); at += 30; }
+    out.push({ label: 'Drawdown', atS: at, toG: null, note: o.endText ? o.endText + '.' : 'Aim to be done between 3:00 and 3:30.', lap: 'Drawdown done' });
+    return out;
+  }
+  function recipe(method, dose, water, o) {
     const bloom = Math.round(dose * 2), p1 = Math.round(water * 0.6);
     if (method === 'frenchpress') return [
       { label: 'Add all the water', atS: 0, toG: water, note: 'Pour evenly, wet every ground, lid on without plunging.' },
@@ -104,6 +121,7 @@
       { label: 'Swirl', atS: 120, toG: water, note: 'A gentle swirl settles the bed.', lap: 'Swirled' },
       { label: 'Press gently', atS: 150, toG: null, note: 'Take about 30 seconds. Stop at the hiss.', lap: 'Pressed' }
     ];
+    if (method === 'pourover' && o && o.pours && o.pours !== 3) return pourSteps(dose, water, o);
     return [
       { label: 'Bloom', atS: 0, toG: bloom, note: 'Pour ' + bloom + ' g to wet every ground, then swirl.', lap: 'Bloom ended' },
       { label: 'Swirl and wait', atS: 30, toG: bloom, note: 'Let the gas escape.' },
@@ -115,13 +133,14 @@
   }
   /* the schedule as a table for the Brew screen: one row per pour (or step) with the amount added, the running total on the scale and the wait
      until the next row. Built from recipe() so the timer and the table can never disagree. */
-  function schedule(method, dose, water) {
-    const st = recipe(method, dose, water);
+  function schedule(method, dose, water, o) {
+    const st = recipe(method, dose, water, o);
     if (method === 'pourover') {
-      const p = [{ label: 'Bloom', atS: st[0].atS, to: st[0].toG }, { label: 'Pour 2', atS: st[2].atS, to: st[2].toG }, { label: 'Pour 3', atS: st[3].atS, to: st[3].toG }];
-      const rows = p.map((r, i) => ({ label: r.label, atS: r.atS, addG: r.to - (i ? p[i - 1].to : 0), toG: r.to, waitS: p[i + 1] ? p[i + 1].atS - r.atS : null, after: p[i + 1] ? '' : 'swirl' }));
+      const custom = o && o.pours && o.pours !== 3, p = st.filter(x => x.toG != null && (x.label === 'Bloom' || x.label === 'First pour' || x.label === 'Second pour' || /^Pour \d$/.test(x.label)))
+        .map(x => ({ label: x.label === 'First pour' ? 'Pour 2' : x.label === 'Second pour' ? 'Pour 3' : x.label, atS: x.atS, to: x.toG }));
+      const rows = p.map((r, i) => ({ label: r.label, atS: r.atS, addG: r.to - (i ? p[i - 1].to : 0), toG: r.to, waitS: p[i + 1] ? p[i + 1].atS - r.atS : null, after: p[i + 1] ? '' : custom && (o.swirl || 'none') === 'none' ? 'no swirl' : 'swirl' }));
       const [lo, hi] = [180, 210];
-      return { rows, end: 'Drawdown done by ' + fmtTime(lo) + ' to ' + fmtTime(hi), endS: [lo, hi] };
+      return { rows, end: (o && o.endText) || 'Drawdown done by ' + fmtTime(lo) + ' to ' + fmtTime(hi), endS: [lo, hi] };
     }
     const names = method === 'frenchpress' ? ['Add water', 'Break crust', 'Settle', 'Plunge', 'Pour off'] : ['Add water', 'Swirl', 'Press'];
     const rows = st.map((r, i) => ({ label: names[i], atS: r.atS, addG: i === 0 ? r.toG : null, toG: i === 0 ? r.toG : null, waitS: st[i + 1] ? st[i + 1].atS - r.atS : null, after: '' }));
@@ -231,6 +250,128 @@
     return names.map((country, i) => ({ country, region: reg ? reg[i] : '', producer: prod ? prod[i] : '', station: sta ? sta[i] : '', process: pro ? pro[i] : one, varieties: [] }));
   }
 
+  /* ---------- notes: a typed or pasted string becomes separate notes; the owner's wording maps to a flavour-wheel note ---------- */
+  const NOTE_SEP = /\s*(?:[+,;&\/\r\n]+|\s+and\s+)\s*/i;
+  const hasNoteSep = t => NOTE_SEP.test(String(t == null ? '' : t));
+  /* split on + , ; & / and line breaks, trim, drop empties, de-duplicate ignoring case */
+  function splitNotes(text) {
+    const seen = new Set(), out = [];
+    String(text == null ? '' : text).split(NOTE_SEP).forEach(x => { x = x.replace(/\s+/g, ' ').trim(); const k = x.toLowerCase(); if (!x || seen.has(k)) return; seen.add(k); out.push(x); });
+    return out;
+  }
+  const stemW = w => (w.length > 3 ? w.replace(/ies$/, 'y').replace(/(ch|sh|x|ss|s|o)es$/, '$1').replace(/([^s])s$/, '$1') : w);
+  const stem = t => String(t || '').toLowerCase().replace(/[^a-z0-9 ]/g, ' ').split(/\s+/).filter(Boolean).map(stemW).join(' ');
+  /* head nouns that name a whole family when the exact note is not on the wheel ("Macadamia Nuts" is nutty, "Orange Marmalade" is orange) */
+  const HEAD = { nut: 'Hazelnut', nutty: 'Hazelnut', marmalade: 'Orange', jam: 'Strawberry', chocolate: 'Milk chocolate', choc: 'Milk chocolate', cocoa: 'Cocoa powder', cacao: 'Cocoa nib', berry: 'Raspberry', fruit: 'Red apple', citrus: 'Orange',
+    spice: 'Cinnamon', floral: 'Jasmine', flower: 'Jasmine', tea: 'Black tea', sugar: 'Brown sugar', syrup: 'Maple syrup', candy: 'Caramel', smoke: 'Smoky', wood: 'Cedar', herb: 'Herbal', wine: 'Winey', pie: 'Cinnamon', cake: 'Vanilla', cookie: 'Biscuit', bread: 'Toast', cereal: 'Malt' };
+  let nIdx = null;
+  function noteIdx() {
+    if (nIdx && nIdx.kb === KB()) return nIdx;
+    const m = new Map(), canon = new Set();
+    KB().flavours.forEach(f => f.notes.forEach(n => { m.set(stem(n), n); canon.add(n); }));
+    Object.entries(KB().noteAliases || {}).forEach(([k, v]) => { const c = [...canon].find(x => x.toLowerCase() === String(v).toLowerCase()); if (c) m.set(stem(k), c); });
+    nIdx = { kb: KB(), m, canon, keys: [...m.keys()].sort((a, b) => b.length - a.length) };
+    return nIdx;
+  }
+  /* the flavour-wheel note a label stands for, or null: exact or alias, then a wheel note inside the label ("Milk Chocolate with sea salt"),
+     then the head noun ("Orange Marmalade" is Orange, "Macadamia Nuts" is a nut). Unknown labels stay custom. */
+  function noteCanon(label) {
+    const ix = noteIdx(), s = stem(label); if (!s) return null;
+    if (ix.m.has(s)) return ix.m.get(s);
+    const pad = ' ' + s + ' ', k = ix.keys.find(key => pad.includes(' ' + key + ' ')); if (k) return ix.m.get(k);
+    const toks = s.split(' ');
+    for (let i = toks.length - 1; i >= 0; i--) { const h = HEAD[toks[i]]; if (h && ix.canon.has(h)) return h; }
+    return null;
+  }
+
+  /* ---------- the next cup learns from the last ----------
+     adapt() reads a bag profile (insights.bagProfile) and returns ONE primary change and at most two supporting ones for the next pour over,
+     each with a one-line reason, or null. These are evidence-based heuristics, not guarantees: they are always shown, never applied silently. */
+  const r5 = v => Math.round(v / 5) * 5;
+  const leverNoun = a => (a.k === 'pours' ? (a.v >= 4 ? 'More, shorter pours' : 'Gentler pours') : a.k === 'temp' ? (a.d < 0 ? 'The cooler water' : 'The hotter water') : a.k === 'ratio' ? (a.d > 0 ? 'The lighter ratio' : 'The stronger ratio') : 'That change');
+  const mkPours = (v, bloomS, swirl) => (v >= 4
+    ? { k: 'pours', v, bloomS, swirl, label: '4 short pours', say: 'Bloom for ' + bloomS + ' seconds, then three smaller pours with short waits.', why: 'The grind is fixed, so slow the water down with more, smaller pours and a longer bloom.' }
+    : v === 3
+      ? { k: 'pours', v, bloomS, swirl, label: '3 gentle pours', say: 'Bloom, then two slow, low, centred pours. ' + (swirl === 'gentle' ? 'One gentle swirl after the bloom only.' : 'No final swirl.'), why: 'Less agitation keeps fines from packing the filter. A big brew still needs two pours so the cone never overfills.' }
+    : swirl === 'gentle'
+      ? { k: 'pours', v, bloomS, swirl, label: '2 gentle pours', say: 'Bloom with one gentle swirl, then one slow, centred pour.', why: 'A calm pour onto an even bed beats more pours onto an uneven one.' }
+      : { k: 'pours', v, bloomS, swirl, label: '2 gentle pours', say: 'Pour in two steps: bloom, then one slow, centred pour. No final swirl.', why: 'Less agitation keeps fines from packing the filter, and the grind is fixed, so this is the lever you control.' });
+  const mkTemp = (d, base, why) => { const to = clamp(base.tempC + d, 85, 98), dd = to - base.tempC;
+    return { k: 'temp', v: to, d: dd, label: to + ' °C', say: (dd < 0 ? 'Drop the water to ' : 'Raise the water to ') + to + ' °C.', why: why || (dd < 0 ? 'Cooler water pulls less bitterness and harshness, which a slow, strong cup usually has.' : 'Sour with nothing over-extracted means under-extraction. Hotter water pulls more, so try it before the grind.') }; };
+  const mkRatio = (d, base) => { const to = clamp(round(base.ratio + d, 1), 13, 19), dd = round(to - base.ratio, 1);
+    return { k: 'ratio', v: to, d: dd, label: '1:' + to.toFixed(1), say: 'Try 1:' + to.toFixed(1) + (dd > 0 ? ' for a lighter cup.' : ' for a stronger cup.'), why: 'Strength is a ratio choice. This changes it without touching extraction.' }; };
+  const rebuild = (a, base) => (a.k === 'pours' ? mkPours(a.v, a.bloomS || 45, a.swirl || 'none') : a.k === 'temp' ? mkTemp(a.d, base) : a.k === 'ratio' ? mkRatio(a.d, base) : null);
+
+  /* the base recipe for a bag before any adjustment */
+  function standardBase(bean, method, brewer, settings, waterG) {
+    const roast = bean && bean.roastLevel;
+    return { method, brewer: brewer || (methodOf(method).brewers || [])[0] || '', waterG: waterG || 300, ratio: ratioFor(method, roast, settings), tempC: tempFor(method, roast, settings), ratioLocked: false };
+  }
+  function leverList(p, base, bean) {
+    const t = p.taste, out = [], over = (t.bitter ? 1 : 0) + (t.strong ? 1 : 0) + (t.verdict === 'over' || t.verdict === 'uneven' ? 1 : 0), light = bean && (bean.roastLevel === 'light' || bean.roastLevel === 'medium-light');
+    if (p.flow === 'slow') {
+      if (!p.fixed) out.push({ k: 'grind', advice: true, label: 'grind', say: 'Grind a notch coarser.', why: 'It ran slow, and you set the grind yourself.' });
+      out.push(mkPours(base.waterG > 400 ? 3 : 2, 45, 'none'));
+    } else if (p.flow === 'fast') out.push(mkPours(4, 50, 'standard'));
+    else if (t.uneven) out.push(mkPours(base.waterG > 400 ? 3 : 2, 45, 'gentle'));
+    let d = 0, why = '';
+    if (over) { d = -(over >= 2 ? 2 : 1); why = 'Cooler water pulls less bitterness and harshness' + (p.flow === 'slow' ? ', and a slow cup has the water in contact longer than it needs.' : '.'); }
+    else if (p.flow === 'fast') { d = t.sour ? 2 : 1; why = 'A fast drawdown with a fixed grind means less contact, so make up some of it with heat.'; }
+    else if (t.sour) d = light ? 2 : 1;
+    if (d) { const l = mkTemp(d, base, why || undefined); if (l.d) out.push(l); }
+    if (!base.ratioLocked && (t.strong || t.weak)) { const l = mkRatio(t.strong ? 0.8 : -0.7, base); if (l.d) out.push(l); }
+    return out;
+  }
+  /* "Next bag: ask the café for ...", when the café's grind limited what the recipe could fix */
+  function nextBagNote(p, bean, brewer) {
+    if (!p || !bean || !p.fixed || (p.method && p.method !== 'pourover')) return null;
+    const grinders = (B.db && B.db.settings.get().grinders) || [], sg = bean.shopGrind, gr = (p.last && p.last.grind) || {};
+    const idx = sg ? shopIndex(sg, grinders) : gr.index != null ? gr.index : null, pour = n(methodOf('pourover').grindIndex, 5);
+    const ref = sg && sg.kind === 'numeric' ? { setting: sg.value, index: idx } : { index: idx };
+    if (p.flow === 'slow') {
+      if (idx != null && idx < pour - 0.5) return 'Next bag: ask the café for a ' + (brewer || 'V60') + ' / pour-over grind. This one was ground finer than that' + (sg ? ' (' + shopText(sg) + ')' : '') + '.';
+      return 'Next bag: ask the café for one step coarser (' + askStep(ref, 1) + ').';
+    }
+    if (p.flow === 'fast') return 'Next bag: ask the café for one step finer (' + askStep(ref, -1) + ').';
+    return null;
+  }
+  function adapt(base, p, bean) {
+    if (!p || !base || base.method !== 'pourover' || (p.method && p.method !== 'pourover')) return null;
+    const failed = p.failed || [], kept = (p.base || []).map(a => rebuild(a, base)).filter(Boolean);
+    let picked = [], mode = 'adjust';
+    if (p.best && p.best.rating >= 4) {
+      picked = (p.best.adjustments || []).map(a => rebuild(a, base)).filter(Boolean); mode = 'repeat';
+      picked.forEach(l => { l.role = 'repeat'; });
+    } else {
+      const eligible = leverList(p, base, bean).filter(l => !failed.includes(l.k) && !kept.some(b => b.k === l.k));
+      if (kept.length) { kept.forEach(l => { l.role = 'kept'; }); picked = kept.concat(eligible.slice(0, 1)); mode = 'kept'; }
+      else picked = eligible.slice(0, 3);
+      picked.forEach((l, i) => { if (!l.role) l.role = i === 0 ? 'primary' : 'also'; });
+    }
+    const recs = picked.filter(l => !l.advice);
+    if (!recs.length) return null;
+    const pours = recs.find(l => l.k === 'pours'), temp = recs.find(l => l.k === 'temp'), ratio = recs.find(l => l.k === 'ratio');
+    const tempC = temp ? clamp(base.tempC + temp.d, 85, 98) : null, ratioNew = ratio ? clamp(round(base.ratio + ratio.d, 1), 13, 19) : null;
+    const lastT = p.lastTotalS || 0;
+    let dd = null;
+    if (pours && lastT) {
+      const same = p.last && p.last.variant === 'adjusted' && (p.last.adjustments || []).some(a => a.k === 'pours' && a.v === pours.v);
+      if (same) dd = { likelyS: lastT, lastS: lastT, text: 'Drawdown about ' + fmtTime(lastT) + ' last time' };
+      else { const likely = r5(lastT * (pours.v >= 4 ? 1.15 : 0.85)); dd = { likelyS: likely, lastS: lastT, text: 'Drawdown likely about ' + fmtTime(likely) + ' (last: ' + fmtTime(lastT) + ')' }; }
+    }
+    const opts = pours ? { pours: pours.v, bloomS: pours.bloomS, swirl: pours.swirl, endText: dd ? dd.text : '' } : null;
+    const split = p.flow === 'slow' && /v60/i.test(base.brewer || 'V60') && base.waterG > 400 ? base.waterG + ' g is a lot for one V60 cone. Brew two batches of about ' + Math.round(base.waterG / 2) + ' g, or step up to a larger 03 cone.' : null;
+    const nb = nextBagNote(p, bean, base.brewer);
+    const bits = []; if (p.flow === 'slow') bits.push('ran slow'); else if (p.flow === 'fast') bits.push('ran fast');
+    if (p.taste.verdictLabel && p.taste.verdict !== 'unclear' && p.taste.verdict !== 'balanced') bits.push('read as ' + p.taste.verdictLabel.toLowerCase()); else if (p.taste.strong) bits.push('was strong'); else if (p.taste.weak) bits.push('was weak');
+    const headline = mode === 'repeat' ? 'Repeating your best cup of this bag' + (p.best ? ' (' + p.best.rating + ').' : '.') : 'The last cup ' + (bits.length ? bits.join(' and ') : 'was close') + '. ' + (mode === 'kept' ? 'Keeping what helped.' : 'Here is what changes.');
+    const changes = picked.map(l => ({ k: l.k, role: l.role, label: l.label, say: l.say, why: l.role === 'repeat' ? 'It is the recipe that gave your best cup.' : l.role === 'kept' ? 'It helped last time, so it stays. ' + l.why : l.why, advice: !!l.advice }));
+    if (split) changes.push({ k: 'split', role: 'advice', say: split, why: 'A big slow bed is the hardest thing for a V60 to drain.', advice: true });
+    return { variant: 'adjusted', mode, headline, changes, adjustments: recs.map(l => { const o = { k: l.k, v: l.v }; if (l.d != null) o.d = l.d; if (l.k === 'pours') { o.bloomS = l.bloomS; o.swirl = l.swirl; } return o; }),
+      opts, ratio: ratioNew, tempC, summary: [pours && pours.label, ratio && ratio.label, temp && temp.label].filter(Boolean).join(' · '), drawdown: dd, splitBatch: split, nextBagNote: nb, evidence: p.evidence || '', outcome: p.outcomeText ? { text: p.outcomeText, improved: p.outcome && p.outcome.improved } : null };
+  }
+
   B.calc = { origins, isBlend, originText, regionText, parseBlend, beanGrind, n, round, clamp, fmtTime, parseTime, daysBetween, grinderByName, clicksToIndex, indexToClicks, stepClicks, nearestDescriptor, descriptorIndex, shopIndex, shopKey,
-    normGrind, askStep, shopText, isCafe, ratioFor, tempFor, retained, solve, recipe, schedule, targetTotal, freshness, suggestGrind };
+    normGrind, askStep, shopText, isCafe, ratioFor, tempFor, retained, solve, recipe, schedule, targetTotal, freshness, suggestGrind,
+    hasNoteSep, splitNotes, noteCanon, standardBase, adapt, nextBagNote, leverNoun };
 })();

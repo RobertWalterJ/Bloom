@@ -9,6 +9,13 @@
   const num = v => (v === '' || v == null || isNaN(+v) ? null : +v);
   const SND = () => B.sound || { play() {}, hold() {} };
   const mLabel = m => KB().methods[m].label;
+  /* typed or pasted notes: a separator (+ , ; & / and, a line break) closes a note. While typing one character at a time the last fragment stays in the box;
+     a paste, a fill or a trailing separator commits everything. Returns null when there is nothing to split. */
+  function noteFeed(v, e) {
+    if (!C().hasNoteSep(v)) return null;
+    const typing = e && e.inputType === 'insertText' && e.data && e.data.length === 1, ends = /(?:[+,;&\/\r\n]\s*|\s+and\s+)$/i.test(v), parts = C().splitNotes(v);
+    return !typing || ends ? { add: parts, rest: '' } : { add: parts.slice(0, -1), rest: parts[parts.length - 1] || '' };
+  }
 
   /* ---------- score: five tactile dots, half steps by tapping the left half ---------- */
   function scoreHtml(v) {
@@ -118,7 +125,7 @@
     const ui = { fam: null, q: '' }, fp = d.method === 'frenchpress';
     d.timing.laps = d.timing.laps || [];
     const totalNow = () => (fp ? d.timing.steepS || d.timing.totalS : d.timing.totalS) || 0;
-    const lapList = C().recipe(d.method, d.doseG || 15, d.waterG || 250).filter(s => s.lap && !SKIP_LAPS.includes(s.lap));
+    const lapList = C().recipe(d.method, d.doseG || 15, d.waterG || 250, d.pourPlan).filter(s => s.lap && !SKIP_LAPS.includes(s.lap));
     const lapNow = l => (d.timing.laps.find(x => x.label === l.lap) || {}).atS || 0;
     const fromTimer = d.timing.laps.length > 0;
     const fams = []; KB().flavours.forEach(f => { let e = fams.find(x => x.family === f.family); if (!e) fams.push(e = { family: f.family, subs: [] }); e.subs.push(f); });
@@ -168,6 +175,7 @@
       }
     }
     const paintScore = () => { const el = $('#r-score', s.el); el.outerHTML = scoreHtml(d.rating).s; };
+    const addTasted = list => list.forEach(n => { if (!d.tasted.some(x => x.toLowerCase() === n.toLowerCase())) d.tasted.push(n); });
 
     function sync() { // clean the draft into a saved brew
       d.doseG = num(d.doseG) || 0; d.waterG = num(d.waterG) || 0; d.tempC = num(d.tempC);
@@ -184,11 +192,13 @@
       const dx = I().diagnose(d, bean, { grinders }), bn = dx.bagNotes;
       const prevB = S.brews.filter(b => b.beanId === d.beanId && b.id !== d.id && b.rating != null && b.at < d.at).sort((a, b) => b.at - a.at)[0];
       const prevPt = prevB ? I().mapPoint(prevB, I().diagnose(prevB, bean, { grinders })) : null;
-      const [first, ...more] = dx.nextTime;
+      let [first, ...more] = dx.nextTime;
+      const adv = bean.id ? I().nextAdvice(bean, d.method, S.brews, S.settings, d.waterG, d.brewer) : null;   // same adapt logic as the Brew screen
+      if (adv && adv.first) { first = adv.first; more = adv.more; }
       s.render(html`<div class="dxv">
         ${extractionMap(dx, d, prevPt)}
         <p class="legend-l">A simplified brew control chart. Left is under-extracted, right is over-extracted, up is stronger. The red dot is this cup${prevPt ? ', the ring is your previous cup of this bag' : ''}.</p>
-        <div class="verdict ${dx.verdict}">${dx.verdictLabel}</div><p class="headline">${dx.headline}</p>
+        <div class="verdict ${dx.verdict}">${dx.verdictLabel}</div><p class="headline">${dx.headline}</p>${adv && adv.outcome ? html`<p class="outcome">${adv.outcome}</p>` : ''}
         ${dx.reasons.length ? html`<div class="lbl">WHY</div><ul class="tight">${dx.reasons.map(r => html`<li>${r}</li>`)}</ul>` : ''}
         <div class="lbl">NEXT TIME</div><div class="one"><span class="lbl">Change this one thing</span><p>${first}</p></div>${more.length ? html`<ul class="tight">${more.map(r => html`<li>${r}</li>`)}</ul>` : ''}
         ${bn ? html`<div class="lbl">THE BAG VS YOUR CUP</div><div class="chips">${bn.found.map(n => html`<span class="chip f on static"><i class="${U.pat(U.notePat(n))}"></i>${n} · found</span>`)}${bn.faint.map(n => html`<span class="chip f static faintc"><i class="${U.pat(U.notePat(n))}"></i>${n} · faint</span>`)}${bn.missed.map(n => html`<span class="chip f static missc"><i class="${U.pat(U.notePat(n))}"></i>${n} · missed</span>`)}</div><p>${bn.text}</p>` : ''}
@@ -208,13 +218,13 @@
       else if (t.dataset.bm) { const [n, v] = t.dataset.bm.split('|'); d.bagMatch[n] = d.bagMatch[n] === v ? null : v; set($('#r-bm', s.el), bmRows()); }
       else if (t.dataset.tn) { const n = t.dataset.tn; d.tasted = d.tasted.includes(n) ? d.tasted.filter(x => x !== n) : [...d.tasted, n]; pickerSel(); pickerRes(); }
       else if (t.dataset.fam) { ui.fam = ui.fam === t.dataset.fam ? null : t.dataset.fam; pickerRes(); }
-      else if (t.dataset.custom) { const n = I().canon(ui.q); if (!d.tasted.includes(n)) d.tasted.push(n); ui.q = ''; $('#nq', s.el).value = ''; pickerSel(); pickerRes(); }
+      else if (t.dataset.custom) { addTasted(I().parseNotes(ui.q)); ui.q = ''; $('#nq', s.el).value = ''; pickerSel(); pickerRes(); }
       else if (t.dataset.tt) { const v = +t.dataset.tt; setTotal(v); $('#t-total', s.el).value = C().fmtTime(v); haptic(6); }
       else if (t.dataset.bs) { d.timing.bloomS = +t.dataset.bs; const c = $('#b-chips .custom', s.el); if (c) c.value = ''; bloomChips(); haptic(6); }
       else if (t.dataset.is) { const id = t.dataset.is; d.issues = d.issues.includes(id) ? d.issues.filter(x => x !== id) : [...d.issues, id]; t.setAttribute('aria-pressed', d.issues.includes(id)); }
       else if (t.dataset.a === 'save') {
         if (!d.rating) { toast('Give the cup a score first.'); return; }
-        sync(); await A().saveBrew(d); SND().play('cup'); isNew = false; showDx();
+        sync(); await A().saveBrew(d); await A().afterRate(d); SND().play('cup'); isNew = false; showDx();
       } else if (t.dataset.a === 'edit') { s.renderFooter(footer()); draw(); }
       else if (t.dataset.a === 'del') { await A().deleteBrewUndo(d.id); s.close(); }
     });
@@ -227,7 +237,11 @@
     s.el.addEventListener('detent', e => { const k = e.detail.key.replace('at-', ''); d.attrs[k] = e.detail.index + 1; const o = $('#ao-' + k, s.el); if (o) o.textContent = d.attrs[k]; });
     s.el.addEventListener('input', e => {
       const t = e.target;
-      if (t.id === 'nq') { ui.q = t.value; pickerRes(); }
+      if (t.id === 'nq') {
+        const f = noteFeed(t.value, e);
+        if (f) { addTasted(I().parseNotes(f.add.join('+'))); t.value = f.rest; pickerSel(); }
+        ui.q = t.value; pickerRes();
+      }
       else if (t.dataset.f) { setPath(d, t.dataset.f, t.type === 'number' ? (t.value === '' ? null : +t.value) : t.value); if (t.dataset.f === 'timing.bloomS') bloomChips(); }
       else if (t.dataset.time) { t.value = digitsToTime(t.value); const v = timeToS(t.value) || 0; setTotal(v); }
       else if (t.dataset.lap) {
@@ -255,13 +269,21 @@
       <section class="qsec"><div class="lbl">SCORE</div>${scoreHtml(d.rating)}</section>
       <section class="qsec"><div class="lbl">TOTAL TIME FROM YOUR SCALE</div>
         <div class="trow"><label class="tlab" for="q-total">${fp ? 'Steep finished' : d.method === 'aeropress' ? 'Press done' : 'Drawdown finished'}</label><input id="q-total" class="tinput" type="text" inputmode="numeric" autocomplete="off" placeholder="0:00" aria-label="Total time in minutes and seconds" value="${totalNow() ? C().fmtTime(totalNow()) : ''}"></div>
-        <div class="chips" id="q-chips" role="group" aria-label="Quick total times">${totalChips(d.method).map(v => html`<button type="button" class="chip" data-tt="${v}" aria-pressed="${String(totalNow() === v)}">${C().fmtTime(v)}</button>`)}</div></section>
+        <div class="chips" id="q-chips" role="group" aria-label="Quick total times">${totalChips(d.method).map(v => html`<button type="button" class="chip" data-tt="${v}" aria-pressed="${String(totalNow() === v)}">${C().fmtTime(v)}</button>`)}</div>
+        <button type="button" class="qhint" id="q-hint" data-hint="1" hidden></button></section>
       ${notes.length ? html`<section class="qsec"><div class="lbl">THE BAG’S NOTES</div><div id="q-bm">${bmRows()}</div></section>` : ''}
       <section class="qsec"><div class="lbl">ANYTHING OFF?</div><div class="chips" id="q-is">${issueChips()}</div></section>
       <section class="qsec"><label class="field"><span>One line</span><input type="text" id="q-note" maxlength="140" autocomplete="off" placeholder="Anything worth remembering" value="${d.comment}"></label></section>`;
     const foot = html`<button class="btn primary block" data-a="save" data-quiet>Save</button><div class="qrow"><button class="tbtn" data-a="more">More detail</button><button class="tbtn" data-a="idk">I don’t remember</button>${fresh ? '' : html`<button class="tbtn danger" data-a="discard" data-quiet>Discard</button>`}</div>`;
     const s = sheet({ title: 'How was the ' + bean.name + '?', cls: 'quick', body: form(), footer: foot, onClose: () => { if (!handled && !fresh && brew.pending) A().dismissPending(brew.id); A().refresh(); } });
     const paintScore = () => { $('#r-score', s.el).outerHTML = scoreHtml(d.rating).s; };
+    /* a pour over far off its target time offers the matching issue in one tap, never pre-selected */
+    const paintHint = () => {
+      const h = $('#q-hint', s.el), t = totalNow(), fl = d.method === 'pourover' && t ? I().flowOf({ method: d.method, timing: { totalS: t }, issues: [] }) : 'ok'; if (!h) return;
+      const id = fl === 'slow' ? 'clogged' : 'fast-drawdown', on = d.issues.includes(id), name = d.brewer || (d.method === 'pourover' ? 'pour over' : mLabel(d.method));
+      h.hidden = fl === 'ok'; if (fl === 'ok') delete h.dataset.is; else h.dataset.is = id; h.setAttribute('aria-pressed', String(on));
+      h.textContent = fl === 'ok' ? '' : (fl === 'slow' ? 'Slow for a ' + name + '. ' : 'Fast for a ' + name + '. ') + (on ? (id === 'clogged' ? 'Clogged filter, marked.' : 'Fast drawdown, marked.') : (id === 'clogged' ? 'Clogged filter?' : 'Fast drawdown?'));
+    };
     const tidy = () => { d.bagMatch = Object.fromEntries(Object.entries(d.bagMatch).filter(([n, v]) => v && notes.includes(n))); d.updatedAt = Date.now(); if (!d.at) d.at = Date.now(); };
     const setTotal = v => { d.timing.totalS = v; if (fp) d.timing.steepS = v; $$('#q-chips [data-tt]', s.el).forEach(b => b.setAttribute('aria-pressed', String(+b.dataset.tt === v))); };
     const done = fn => { handled = true; s.close(); setTimeout(fn, 240); };
@@ -269,12 +291,12 @@
       const t = e.target.closest('button'); if (!t) return;
       if (t.dataset.star) { const r = t.getBoundingClientRect(), i = +t.dataset.star; d.rating = e.clientX - r.left < r.width / 2 ? i - 0.5 : i; haptic(6); paintScore(); SND().play('score', d.rating); }
       else if (t.dataset.bm) { const [n, v] = t.dataset.bm.split('|'); d.bagMatch[n] = d.bagMatch[n] === v ? null : v; set($('#q-bm', s.el), bmRows()); }
-      else if (t.dataset.is) { const id = t.dataset.is; d.issues = d.issues.includes(id) ? d.issues.filter(x => x !== id) : [...d.issues, id]; t.setAttribute('aria-pressed', d.issues.includes(id)); }
+      else if (t.dataset.is) { const id = t.dataset.is; d.issues = d.issues.includes(id) ? d.issues.filter(x => x !== id) : [...d.issues, id]; t.setAttribute('aria-pressed', d.issues.includes(id)); if (t.dataset.hint) set($('#q-is', s.el), issueChips()); paintHint(); }
       else if (t.dataset.more) { more = !more; set($('#q-is', s.el), issueChips()); }
-      else if (t.dataset.tt) { const v = +t.dataset.tt; setTotal(v); $('#q-total', s.el).value = C().fmtTime(v); haptic(6); }
+      else if (t.dataset.tt) { const v = +t.dataset.tt; setTotal(v); $('#q-total', s.el).value = C().fmtTime(v); haptic(6); paintHint(); }
       else if (t.dataset.a === 'save') {
         if (!d.rating) { toast('Give the cup a score first.'); return; }
-        tidy(); d.pending = false; await A().saveBrew(d); SND().play('cup'); done(() => openRate(d, false, { dx: true }));
+        tidy(); d.pending = false; await A().saveBrew(d); await A().afterRate(d); SND().play('cup'); done(() => openRate(d, false, { dx: true }));
       } else if (t.dataset.a === 'idk') {
         tidy(); d.pending = false; d.rating = null; await A().saveBrew(d); done(() => toast('Logged without a rating.'));
       } else if (t.dataset.a === 'more') { tidy(); done(() => openRate(d, true)); }
@@ -286,9 +308,10 @@
     });
     s.el.addEventListener('input', e => {
       const t = e.target;
-      if (t.id === 'q-total') { t.value = digitsToTime(t.value); setTotal(timeToS(t.value) || 0); }
+      if (t.id === 'q-total') { t.value = digitsToTime(t.value); setTotal(timeToS(t.value) || 0); paintHint(); }
       else if (t.id === 'q-note') d.comment = t.value;
     });
+    paintHint();
     return s;
   }
 
@@ -359,6 +382,7 @@
       ${chipField('bagNotes', 'Notes on the bag', noteList, 'Add a note, like peach')}
       <div class="grid3"><label class="field"><span>Weight g</span><input type="number" inputmode="numeric" data-f="weightG" value="${d.weightG || ''}"></label><label class="field"><span>Price</span><input type="number" inputmode="decimal" data-f="price" value="${d.price || ''}"></label><label class="field"><span>Bought at</span><input type="text" data-f="boughtFrom" value="${d.boughtFrom || ''}"></label></div>
       <div class="field"><span>How the café ground it</span><div class="seg" role="group" aria-label="Grind record">${[['none', 'Whole'], ['numeric', 'Setting'], ['descriptor', 'Describe'], ['shop', 'Ground for']].map(([k, l]) => html`<button type="button" data-sgk="${k}" aria-pressed="${String(kind() === k)}">${l}</button>`)}</div><div id="sg" style="margin-top:12px">${sgBody()}</div></div>
+      <label class="field"><span>Next bag note</span><textarea data-f="nextBagNote" rows="2" placeholder="Next bag: ask the café for a V60 grind">${d.nextBagNote || ''}</textarea></label>
       <label class="field"><span>Notes</span><textarea data-f="notes">${d.notes || ''}</textarea></label>`;
     function thumbs() {
       const e = $('#thumbs', s.el);
@@ -367,8 +391,13 @@
     }
     const s = sheet({ title: isNew ? 'Add a bag' : 'Edit bag', full: true, body: form(), footer: html`<button class="btn primary" data-a="save">Save bag</button>`, onClose: () => A().refresh() });
     thumbs();
-    const addChip = (key, val) => { val = key === 'bagNotes' ? I().canon(val) : val.trim(); if (!val || d[key].includes(val)) return; d[key].push(val); drawChips(key); };
-    const drawChips = key => set($('#ch-' + key, s.el), (d[key] || []).map(v => html`<button type="button" class="chip on" data-rm="${key}|${v}" aria-label="Remove ${v}">${v} ×</button>`));
+    /* notes split on + , ; & / and line breaks into separate chips, de-duplicated ignoring case, keeping the owner's wording */
+    const addChip = (key, val) => {
+      const list = key === 'bagNotes' ? I().parseNotes(val) : [val.trim()];
+      list.forEach(v => { if (v && !d[key].some(x => x.toLowerCase() === v.toLowerCase())) d[key].push(v); });
+      drawChips(key);
+    };
+    const drawChips = key => set($('#ch-' + key, s.el), html`${(d[key] || []).map(v => html`<button type="button" class="chip on" data-rm="${key}|${v}" aria-label="Remove ${v}">${v} ×</button>`)}`);
 
     s.el.addEventListener('click', async e => {
       const t = e.target.closest('button'); if (!t) return;
@@ -399,6 +428,7 @@
         ['altitudeM', 'weightG', 'price'].forEach(k => { d[k] = num(d[k]); });
         if (d.shopGrind && d.shopGrind.kind === 'numeric') d.shopGrind.value = num(d.shopGrind.value);
         d.updatedAt = Date.now(); d.roaster = (d.roaster || '').trim();
+        d.nextBagNote = (d.nextBagNote || '').trim(); if (!d.nextBagNote) { delete d.nextBagNote; delete d.nextBagAuto; } else if (bean && d.nextBagNote !== (bean.nextBagNote || '')) delete d.nextBagAuto;
         await A().saveBean(d, pending.map(p => p.rec), removed);
         pending.forEach(p => URL.revokeObjectURL(p.url)); pending = [];
         toast('Saved.'); s.close();
@@ -409,14 +439,15 @@
       if (t.type === 'file') {
         for (const f of t.files) { try { const rec = await B.db.makePhoto(f, d.id); const url = URL.createObjectURL(rec.dither); s.scope.urls.push(url); pending.push({ rec, url }); } catch (err) { toast('That photo could not be read.'); } }
         t.value = ''; thumbs();
-      } else if (t.dataset.chip) { t.value.split(',').forEach(v => addChip(t.dataset.chip, v)); t.value = ''; }
+      } else if (t.dataset.chip) { (t.dataset.chip === 'bagNotes' ? [t.value] : t.value.split(',')).forEach(v => addChip(t.dataset.chip, v)); t.value = ''; }
       else if (t.dataset.cf && /\.country$/.test(t.dataset.cf)) { const i = +t.dataset.cf.split('.')[0]; set($('#dl-region-' + i, s.el), html`${regionsOf(d.components[i]).map(r => html`<option value="${r}">`)}`); }
       else if (t.dataset.f === 'country') { set($('#dl-region', s.el), html`${(origin().subregions || []).map(c => html`<option value="${c}">`)}`); }
     });
-    s.el.addEventListener('keydown', e => { if (e.target.dataset.chip && (e.key === 'Enter' || e.key === ',')) { e.preventDefault(); e.target.value.split(',').forEach(v => addChip(e.target.dataset.chip, v)); e.target.value = ''; } });
+    s.el.addEventListener('keydown', e => { if (e.target.dataset.chip && (e.key === 'Enter' || e.key === ',')) { e.preventDefault(); (e.target.dataset.chip === 'bagNotes' ? [e.target.value] : e.target.value.split(',')).forEach(v => addChip(e.target.dataset.chip, v)); e.target.value = ''; } });
     s.el.addEventListener('input', e => {
       const t = e.target;
-      if (t.dataset.f) d[t.dataset.f] = t.value;
+      if (t.dataset.chip === 'bagNotes') { const f = noteFeed(t.value, e); if (f) { f.add.forEach(v => addChip('bagNotes', v)); t.value = f.rest; } }
+      else if (t.dataset.f) d[t.dataset.f] = t.value;
       else if (t.dataset.cf) { const [i, k] = t.dataset.cf.split('.'), c = d.components[+i]; if (c) c[k] = k === 'varieties' ? t.value.split(',').map(x => x.trim()).filter(Boolean) : t.value; }
       else if (t.dataset.sg) { d.shopGrind[t.dataset.sg] = t.value; }
     });

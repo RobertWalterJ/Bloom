@@ -198,6 +198,7 @@
     return html`<section class="hero-dots">
         <div id="b-cart"></div>
         <div class="personaw"><span id="b-mug"></span><p class="persona" id="b-persona"></p></div>
+        ${state.beans.some(b => b.sample) ? html`<div class="samplebar"><span>These are sample bags, not yours.</span><button class="btn sm" data-act="remove-sample">Remove sample data</button></div>` : ''}
         ${noBags ? html`<div class="prompt"><button class="btn primary sm" data-act="add-bag">Add your first bag</button><button class="btn sm" data-act="load-sample">Try sample data</button></div>` : ''}
         <div class="seg methods" role="group" aria-label="Method">${Object.entries(KB().methods).map(([k, v]) => html`<button data-act="method" data-v="${k}" aria-pressed="${pr(k === draft.method)}">${U.methodIcon(k)}<span>${v.label}</span></button>`)}</div>
         <label class="brewer"><span class="sr">Brewer</span><select id="brewer">${m.brewers.map(b => html`<option ${b === draft.brewer ? raw('selected') : ''}>${b}</option>`)}</select>${U.icon('down')}</label>
@@ -276,6 +277,7 @@
         <span class="t-mid"><span class="plate t-origin">${b.country || b.name}</span><span class="plate t-sub">${[b.region, b.process].filter(Boolean).join(' · ') || (b.country ? b.name : '')}</span></span>
         <span class="t-bot">${d != null ? html`<span class="plate t-days"><span class="n">${d}</span><span class="lbl">DAYS</span></span>${U.fiveDots(U.freshLevel(d), 'Freshness ' + U.freshLevel(d) + ' out of 5')}` : html`<span class="lbl">NO ROAST DATE</span>`}</span></a>`; };
     return html`<div class="shelf-page"><div class="rowline"><h1 class="title">Shelf</h1></div>
+      ${state.beans.some(b => b.sample) ? html`<div class="samplebar"><span>These are sample bags, not yours.</span><button class="btn sm" data-act="remove-sample">Remove sample data</button></div>` : ''}
       <input type="search" class="search" id="shelf-q" placeholder="SEARCH BAGS" aria-label="Search bags" value="${A.ui.shelf.q}">
       ${act.length ? html`<div class="shelf">${act.map(tile)}</div>` : html`<p class="muted">${q ? 'No bags match.' : 'No active bags. Add one with the plus button.'}</p>`}
       ${fin.length ? html`<section class="sec"><div class="lbl">FINISHED</div><div class="list">${fin.map(b => html`<a class="finrow" href="#/bean/${b.id}">${sq(b)}<span class="ct"><b>${b.name}</b><span class="lbl">${b.roaster || ''}</span></span>${icon('chev')}</a>`)}</div></section>` : ''}

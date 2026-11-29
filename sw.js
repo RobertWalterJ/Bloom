@@ -1,5 +1,5 @@
 /* Bloom service worker. Every cache name starts with "bloom-shell-"; other apps on this origin are never touched. */
-const SHELL = 'bloom-shell-v5';
+const SHELL = 'bloom-shell-v6';
 const FILES = ['./', 'index.html', 'css/app.css', 'js/kb.js', 'js/db.js', 'js/vendor/qrcode.js', 'js/sync.js', 'js/calc.js', 'js/insights.js', 'js/ui.js',
   'js/rate.js', 'js/explore.js', 'js/app.js', 'js/sync-ui.js', 'icons/favicon.svg', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/stipple.png', 'icons/mug-dither.png', 'icons/mug-dither-dark.png',
   'fonts/doto.woff2', 'fonts/space-grotesk.woff2', 'fonts/space-mono-400.woff2', 'fonts/space-mono-700.woff2'];

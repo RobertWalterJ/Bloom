@@ -387,3 +387,6 @@ ul.tight { margin: 0 0 12px; padding-left: 1.1em; } ul.tight li { margin: 4px 0;
 .chips input.custom { width: 88px; min-height: 36px; padding: 0 8px; font-size: 14px; box-shadow: 2px 2px 0 var(--edge); }
 #t-laps { margin-top: 12px; }
 .wl { margin: -6px 0 8px; border-top: 0; }
+
+/* Shown whenever sample data is present, so it is never mistaken for the owner's notebook */
+.samplebar { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin: 12px 0 4px; padding: 10px 12px; border: 1.5px dashed var(--red); border-radius: var(--r); font: 400 12px/1.4 var(--mono); letter-spacing: .06em; text-transform: uppercase; }

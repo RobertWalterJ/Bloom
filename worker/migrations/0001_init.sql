@@ -1,0 +1,24 @@
+CREATE TABLE IF NOT EXISTS meta (
+  k TEXT PRIMARY KEY,
+  v TEXT
+);
+
+CREATE TABLE IF NOT EXISTS records (
+  store TEXT NOT NULL,
+  id TEXT NOT NULL,
+  updated_at INTEGER NOT NULL,
+  deleted INTEGER NOT NULL DEFAULT 0,
+  data TEXT,
+  seq INTEGER NOT NULL,
+  PRIMARY KEY (store, id)
+);
+CREATE INDEX IF NOT EXISTS idx_records_seq ON records(seq);
+
+CREATE TABLE IF NOT EXISTS photos (
+  id TEXT PRIMARY KEY,
+  bean_id TEXT,
+  mime TEXT NOT NULL,
+  bytes BLOB NOT NULL,
+  size INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL
+);

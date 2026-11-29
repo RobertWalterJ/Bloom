@@ -1,0 +1,16 @@
+{
+  "name": "bloom-sync",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Optional sync and backup server for the Bloom coffee notebook (Cloudflare Worker + D1)",
+  "scripts": {
+    "dev": "wrangler dev --local --port 8787",
+    "deploy": "wrangler deploy",
+    "migrate:local": "wrangler d1 migrations apply bloom-sync --local",
+    "test": "node --test test/api.test.mjs"
+  },
+  "devDependencies": {
+    "wrangler": "4.169.1"
+  }
+}

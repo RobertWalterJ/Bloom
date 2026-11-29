@@ -224,9 +224,9 @@
   })();
 
   /* ---------- ring (Oura): value 0 to 1 ---------- */
-  function ring({ value, text, label, red, size = 104, aria }) {
+  function ring({ value, text, unit, label, red, size = 104, aria }) {
     const r = 44, c = 2 * Math.PI * r, v = value == null ? 0 : clamp(value, 0, 1);
-    return raw(`<figure class="ringf" role="img" aria-label="${esc(aria || label + ' ' + text)}"><svg viewBox="0 0 104 104" width="${size}" height="${size}" aria-hidden="true"><circle class="trk" cx="52" cy="52" r="${r}"/>${v > 0 ? `<circle class="val${red ? ' red' : ''}" cx="52" cy="52" r="${r}" stroke-dasharray="${(c * v).toFixed(1)} ${c.toFixed(1)}" transform="rotate(-90 52 52)"/>` : ''}</svg><span class="rv">${esc(text)}</span><figcaption class="lbl">${esc(label)}</figcaption></figure>`);
+    return raw(`<figure class="ringf" role="img" aria-label="${esc(aria || label + ' ' + text)}"><svg viewBox="0 0 104 104" width="${size}" height="${size}" aria-hidden="true"><circle class="trk" cx="52" cy="52" r="${r}"/>${v > 0 ? `<circle class="val${red ? ' red' : ''}" cx="52" cy="52" r="${r}" stroke-dasharray="${(c * v).toFixed(1)} ${c.toFixed(1)}" transform="rotate(-90 52 52)"/>` : ''}</svg><span class="rv">${esc(text)}${unit ? `<small>${esc(unit)}</small>` : ''}</span><figcaption class="lbl">${esc(label)}</figcaption></figure>`);
   }
 
   /* ---------- empty-state art made of dots ---------- */

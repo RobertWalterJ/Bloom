@@ -1,0 +1,11 @@
+name = "bloom-sync"
+main = "src/index.js"
+compatibility_date = "2025-09-01"
+workers_dev = true
+
+[[d1_databases]]
+binding = "DB"
+database_name = "bloom-sync"
+# Placeholder. The deploy workflow replaces this with the real id at build time.
+database_id = "00000000-0000-0000-0000-000000000000"
+migrations_dir = "migrations"

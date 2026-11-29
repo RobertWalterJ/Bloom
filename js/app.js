@@ -56,8 +56,10 @@
   const cartridge = bean => {
     if (!bean) return html`<button class="cart" data-act="bag-picker" aria-label="Choose a bag"><span class="sq house" aria-hidden="true"></span><span class="ct"><b>House recipe</b><span class="lbl">No bag picked</span></span><span class="cm">${U.icon('down')}</span></button>`;
     const d = days(bean);
-    return html`<button class="cart" data-act="bag-picker" aria-label="Choose a bag, now ${bean.name}">${sq(bean)}<span class="ct"><b>${bean.name}</b><span class="lbl">${bean.roaster || 'No roaster'}</span></span>
-      <span class="cm">${d != null ? html`${U.freshMeter(d)}<span class="lbl">DAY ${d}</span>` : html`<span class="lbl">NO ROAST DATE</span>`}</span></button>`;
+    // Name gets the full width; roaster, day and the freshness meter sit beneath it.
+    return html`<button class="cart" data-act="bag-picker" aria-label="Choose a bag, now ${bean.name}">${sq(bean)}<span class="ct"><b>${bean.name}</b>
+      <span class="cmeta"><span class="lbl">${bean.roaster || 'No roaster'}</span><span class="lbl">${d != null ? 'DAY ' + d : 'NO ROAST DATE'}</span></span>${d != null ? U.freshMeter(d) : ''}</span>
+      <span class="cm">${U.icon('down')}</span></button>`;
   };
   const emptyBlock = (art, text, actions) => html`<div class="empty">${art === 'mug' ? U.mug() : U.emptyArt(art)}<p>${text}</p><div class="stack">${actions}</div></div>`;
 
@@ -193,7 +195,7 @@
         <div class="seg methods" role="group" aria-label="Method">${Object.entries(KB().methods).map(([k, v]) => html`<button data-act="method" data-v="${k}" aria-pressed="${pr(k === draft.method)}">${U.methodIcon(k)}<span>${v.label}</span></button>`)}</div>
         <label class="brewer"><span class="sr">Brewer</span><select id="brewer">${m.brewers.map(b => html`<option ${b === draft.brewer ? raw('selected') : ''}>${b}</option>`)}</select>${U.icon('down')}</label>
       </section>
-      <section class="sec"><div class="lbl">01 / VOLUME</div>${dialHtml()}
+      <section class="sec tight"><div class="lbl">01 / VOLUME</div>${dialHtml()}
         <div class="chips center" role="group" aria-label="Quick volumes">${[250, 300, 350, 500].map(v => html`<button class="chip" data-act="vol-set" data-v="${v}" aria-pressed="${pr(v === draft.ml)}">${v}</button>`)}</div></section>
       <section class="sec"><div class="lbl">02 / DOSE</div>
         <div class="dose"><span class="doto" id="b-dose">0</span><span class="unit lbl">G</span></div>
@@ -264,11 +266,11 @@
         <span class="t-top"><span class="plate lbl">${b.roaster || ''}</span>${b.favourite ? html`<span class="fav">${icon('heart')}</span>` : ''}</span>
         <span class="t-mid"><span class="plate t-origin">${b.country || b.name}</span><span class="plate t-sub">${[b.region, b.process].filter(Boolean).join(' · ') || (b.country ? b.name : '')}</span></span>
         <span class="t-bot">${d != null ? html`<span class="plate t-days"><span class="n">${d}</span><span class="lbl">DAYS</span></span>${U.fiveDots(U.freshLevel(d), 'Freshness ' + U.freshLevel(d) + ' out of 5')}` : html`<span class="lbl">NO ROAST DATE</span>`}</span></a>`; };
-    return html`<div class="rowline"><h1 class="title">Shelf</h1></div>
+    return html`<div class="shelf-page"><div class="rowline"><h1 class="title">Shelf</h1></div>
       <input type="search" class="search" id="shelf-q" placeholder="SEARCH BAGS" aria-label="Search bags" value="${A.ui.shelf.q}">
       ${act.length ? html`<div class="shelf">${act.map(tile)}</div>` : html`<p class="muted">${q ? 'No bags match.' : 'No active bags. Add one with the plus button.'}</p>`}
       ${fin.length ? html`<section class="sec"><div class="lbl">FINISHED</div><div class="list">${fin.map(b => html`<a class="finrow" href="#/bean/${b.id}">${sq(b)}<span class="ct"><b>${b.name}</b><span class="lbl">${b.roaster || ''}</span></span>${icon('chev')}</a>`)}</div></section>` : ''}
-      <button class="fab" data-act="add-bag" aria-label="Add a bag">${icon('plus')}</button>`;
+      </div><button class="fab" data-act="add-bag" aria-label="Add a bag">${icon('plus')}</button>`;
   }
   const kvRow = (k, v) => html`<div class="kv"><span class="lbl">${k}</span><span>${v}</span></div>`;
   const textSec = (label, title, body, href) => html`<section class="sec"><div class="lbl">${label}</div><h3 class="h3">${title}</h3><p class="prose-p">${body}</p>${href ? html`<a class="tbtn" href="${href}">Read more</a>` : ''}</section>`;
@@ -350,13 +352,14 @@
         <label class="field"><span>Default grinder</span><select data-set="defaultGrinder">${s.grinders.map(g => html`<option ${g.name === s.defaultGrinder ? raw('selected') : ''}>${g.name}</option>`)}</select></label>
         ${s.grinders.map((g, i) => html`<div class="grid3" style="align-items:end"><label class="field"><span>Name</span><input type="text" value="${g.name}" data-g="${i}.name" aria-label="Name"></label><label class="field"><span>Finest</span><input type="number" value="${g.min}" data-g="${i}.min"></label><label class="field"><span>Coarsest</span><input type="number" value="${g.max}" data-g="${i}.max"></label></div>`)}
         <button class="btn sm" data-act="grinder-add">Add a grinder</button></details></section>
-      <section class="sec"><div class="lbl">YOUR DATA</div><p class="small muted">Everything lives on this device.</p><div id="store-meter"></div><p class="small muted" id="store-info">Checking storage.</p>
+      <section class="sec"><div class="lbl">YOUR DATA</div><p class="small muted">Everything lives on this device unless you turn on Sync below.</p><div id="store-meter"></div><p class="small muted" id="store-info">Checking storage.</p>
         <div class="grid2"><button class="btn" data-act="export" data-v="photos">Export with photos</button><button class="btn" data-act="export" data-v="plain">Export without photos</button></div>
         <div class="stack"><button class="btn block" data-act="export-csv">Export brews as CSV</button><button class="btn block" data-act="import">Import a Bloom file</button></div><input type="file" id="import-file" accept="application/json,.json" hidden></section>
+      ${B.syncUI ? B.syncUI.section() : ''}
       <section class="sec"><div class="lbl">INSTALL</div>${installEvt ? html`<button class="btn primary block" data-act="install">Install Bloom</button>` : html`<p class="small muted">Use your browser menu and choose Add to Home screen or Install app. It works offline once installed.</p>`}</section>
       <section class="sec"><div class="lbl">SAMPLE NOTEBOOK</div><p class="small muted">Illustrative bags and cups so you can see every screen working. Clearly marked, easy to remove.</p>${hasSample ? html`<button class="btn block" data-act="remove-sample">Remove sample data</button>` : html`<button class="btn block" data-act="load-sample">Load sample notebook</button>`}</section>
       <section class="sec"><div class="lbl">DANGER ZONE</div><button class="btn danger block" data-act="erase">Erase everything</button></section>
-      <p class="muted small foot">A notebook for curious brewers. Your data stays on this device.</p>`;
+      <p class="muted small foot">A notebook for curious brewers. Your data stays on this device unless you turn on Sync.</p>`;
   }
   async function afterSettings() {
     const i = await db.storageInfo(), el = $('#store-info'); if (!el) return;
@@ -423,6 +426,8 @@
   }
   const route = () => render(false);
   A.rerender = () => render(true);
+  /* called by js/sync.js after changes arrive from the server */
+  A.afterSync = async () => { await load(); const a = document.activeElement; if (!(a && a.closest && a.closest('#main') && /^(INPUT|SELECT|TEXTAREA)$/.test(a.tagName))) A.rerender(); };
   A.refresh = () => render(true);
 
   /* ---------- events ---------- */

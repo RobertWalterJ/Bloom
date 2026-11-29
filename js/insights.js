@@ -74,7 +74,7 @@
     return [
       { id: 'grind', title: grinder ? 'Grind setting on ' + grinder : 'Grind (1 fine to 10 coarse)', get: b => (grinder ? (b.grind.grinder === grinder && b.grind.setting != null ? +b.grind.setting : null) : b.grind && b.grind.index), fmt: v => String(r1(v)), say: grinder ? null : v => lc(C().nearestDescriptor(v).label), unit: '', words: 'grind' },
       { id: 'ratio', title: 'Ratio (water per g of coffee)', get: b => b.ratio || (b.doseG && b.waterG / b.doseG), fmt: v => '1:' + r1(v), unit: '', words: 'ratio' },
-      method === 'pourover' && { id: 'bloom', title: 'Bloom length (s)', get: b => b.timing && b.timing.bloomS, fmt: v => Math.round(v) + ' s', unit: '', words: 'bloom' },
+      method === 'pourover' && { id: 'bloom', title: 'Bloom length (s)', get: b => { const v = b.timing && b.timing.bloomS; return v >= 10 && v <= 180 ? v : null; /* a mis-tapped lap is not a bloom */ }, fmt: v => Math.round(v) + ' s', unit: '', words: 'bloom' },
       { id: 'time', title: method === 'frenchpress' ? 'Steep time' : 'Total time', get: total, fmt: fmtT, unit: '', words: method === 'frenchpress' ? 'steep' : 'total time' },
       { id: 'temp', title: 'Water temperature (°C)', get: b => b.tempC, fmt: v => Math.round(v) + ' °C', unit: '', words: 'temperature' }
     ].filter(Boolean);

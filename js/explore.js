@@ -135,7 +135,7 @@
     if (!KB().origins[name]) return;
     if (B.globe) B.globe.focus(name);
     if (card && !card.closed) {
-      card.render(originBody(name)); $('h2', card.el).textContent = name; card.el.setAttribute('aria-label', name); card.body.scrollTop = 0; return;
+      card.render(originBody(name)); $('h2', card.el).textContent = name; card.el.setAttribute('aria-label', name); card.body.scrollTop = 0; card.el.focus({ preventScroll: true }); return;
     }
     card = U.sheet({ title: name, cls: 'origin', body: originBody(name), footer: html`<button class="btn primary" data-close>Done</button>`, onClose: () => { card = null; if (B.globe) B.globe.select(null); } });
     card.el.addEventListener('click', e => { const t = e.target.closest('[data-nb]'); if (t) openOrigin(t.dataset.nb); });

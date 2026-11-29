@@ -100,7 +100,7 @@
   const stop = () => { if (raf) cancelAnimationFrame(raf); raf = 0; };
   function glide(lat, lon) {
     const phi = Math.max(-55, Math.min(55, lat));
-    if (reduce()) { V.lam = lon; V.phi = phi; V.vl = V.vp = 0; draw(); return; }
+    if (reduce() || !onScreen) { V.lam = lon; V.phi = phi; V.vl = V.vp = 0; V.tween = null; V.idleAt = performance.now() + 4000; draw(); return; } /* offscreen or reduced motion: just jump */
     V.vl = V.vp = 0; V.tween = { t0: performance.now(), ms: 750, l0: V.lam, dl: wrap(lon - V.lam), p0: V.phi, dp: phi - V.phi }; V.idleAt = performance.now() + 4000; kick();
   }
 

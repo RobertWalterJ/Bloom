@@ -403,7 +403,7 @@ ul.tight { margin: 0 0 12px; padding-left: 1.1em; } ul.tight li { margin: 4px 0;
 .steps2 { margin: 0 0 16px; padding-left: 22px; } .steps2 li { margin: 10px 0; font-size: 16px; }
 
 /* ---- undo toast (above the tab bar) ---- */
-#undo-toasts { position: fixed; left: 0; right: 0; bottom: calc(var(--tab) + env(safe-area-inset-bottom) + 14px); z-index: 90; display: flex; flex-direction: column; align-items: center; gap: 8px; pointer-events: none; }
+#undo-toasts { position: fixed; left: 0; right: 0; bottom: calc(var(--tab) + env(safe-area-inset-bottom) + 14px); z-index: 40; display: flex; flex-direction: column; align-items: center; gap: 8px; pointer-events: none; }
 .toast.act { pointer-events: auto; display: flex; align-items: center; gap: 14px; padding: 6px 6px 6px 14px; }
 .toast .undo { min-height: 40px; padding: 0 14px; background: var(--ink); color: var(--bg); border-radius: 4px; font: 700 12px var(--mono); letter-spacing: .12em; text-transform: uppercase; }
 .toast .undo:active { transform: translateY(2px); }

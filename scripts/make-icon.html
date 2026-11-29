@@ -4,26 +4,25 @@ function scene(N){
   const c=document.createElement('canvas');c.width=c.height=N;const x=c.getContext('2d'),u=N/48;
   x.fillStyle='#000';x.fillRect(0,0,N,N);
   x.save();x.scale(u,u);
-  // V60 cone, floating, lit from the left
-  let g=x.createLinearGradient(11,0,37,0);g.addColorStop(0,'#fff');g.addColorStop(.5,'#cfcfcf');g.addColorStop(1,'#5a5a5a');
-  x.fillStyle=g;x.beginPath();x.moveTo(12,4);x.lineTo(36,4);x.lineTo(26.6,15);x.lineTo(21.4,15);x.closePath();x.fill();
-  x.fillStyle='#fff';x.fillRect(11,3,26,2.2);
-  x.fillStyle='#d0d0d0';x.fillRect(20.8,15,6.4,1.8);
-  // V60 range server: collar with spout (left) and D-handle (right), sloped glass body widening to the base
-  const body=()=>{x.beginPath();x.moveTo(16.5,29);x.lineTo(31.5,29);x.lineTo(38.5,42.5);x.quadraticCurveTo(39.2,44.5,37,44.5);x.lineTo(11,44.5);x.quadraticCurveTo(8.8,44.5,9.5,42.5);x.closePath();};
-  g=x.createLinearGradient(9,0,39,0);g.addColorStop(0,'#f0f0f0');g.addColorStop(.5,'#9c9c9c');g.addColorStop(1,'#4e4e4e');
+  // V60 cone, exaggerated, lit from the left, with its flat base ring
+  let g=x.createLinearGradient(6,0,42,0);g.addColorStop(0,'#fff');g.addColorStop(.5,'#cfcfcf');g.addColorStop(1,'#5a5a5a');
+  x.fillStyle=g;x.beginPath();x.moveTo(6,1.6);x.lineTo(42,1.6);x.lineTo(28,15.5);x.lineTo(20,15.5);x.closePath();x.fill();
+  x.fillStyle='#fff';x.fillRect(5,0.4,38,2.4);                       // rim
+  x.fillStyle='#e6e6e6';x.fillRect(20.5,15.5,7,1.6);                 // collar
+  g=x.createLinearGradient(12,0,36,0);g.addColorStop(0,'#fff');g.addColorStop(1,'#9a9a9a');
+  x.fillStyle=g;x.fillRect(12.5,17.1,23,2.2);                        // base ring that rests on the server
+  // range server, exaggerated: collar with spout (left), D-handle (right), sloped glass widening to the base
+  const body=()=>{x.beginPath();x.moveTo(14,26.6);x.lineTo(34,26.6);x.lineTo(42.5,43.2);x.quadraticCurveTo(43.2,45.4,40.8,45.4);x.lineTo(7.2,45.4);x.quadraticCurveTo(4.8,45.4,5.5,43.2);x.closePath();};
+  g=x.createLinearGradient(5,0,43,0);g.addColorStop(0,'#f0f0f0');g.addColorStop(.5,'#9c9c9c');g.addColorStop(1,'#4e4e4e');
   x.fillStyle=g;body();x.fill();
   x.save();body();x.clip();
-  g=x.createLinearGradient(9,0,39,0);g.addColorStop(0,'#8a8a8a');g.addColorStop(1,'#3a3a3a');x.fillStyle=g;x.fillRect(0,37.5,48,8);
-  x.fillStyle='#f0f0f0';x.fillRect(0,37,48,.9);
+  g=x.createLinearGradient(5,0,43,0);g.addColorStop(0,'#8a8a8a');g.addColorStop(1,'#3a3a3a');x.fillStyle=g;x.fillRect(0,36.5,48,10);
+  x.fillStyle='#f0f0f0';x.fillRect(0,36,48,.9);
   x.restore();
   x.strokeStyle='#fff';x.lineWidth=1.2;body();x.stroke();
-  // collar band
-  g=x.createLinearGradient(15,0,33,0);g.addColorStop(0,'#fff');g.addColorStop(1,'#bdbdbd');x.fillStyle=g;x.fillRect(15.5,25.5,17,3.8);
-  // spout: a small lip pointing up-left
-  x.beginPath();x.moveTo(15.8,25.5);x.lineTo(12,24.2);x.lineTo(13.2,27.2);x.lineTo(15.8,28.2);x.closePath();x.fillStyle='#fff';x.fill();
-  // handle: D shape off the collar to the shoulder
-  x.strokeStyle='#e2e2e2';x.lineWidth=2.4;x.beginPath();x.moveTo(32.3,27);x.bezierCurveTo(41.5,26.5,42,34.5,35.3,35.6);x.stroke();
+  g=x.createLinearGradient(13,0,35,0);g.addColorStop(0,'#fff');g.addColorStop(1,'#bdbdbd');x.fillStyle=g;x.fillRect(13,22.6,22,4.2);
+  x.beginPath();x.moveTo(13.3,22.6);x.lineTo(8.6,21.2);x.lineTo(10,24.6);x.lineTo(13.3,25.8);x.closePath();x.fillStyle='#fff';x.fill();
+  x.strokeStyle='#e2e2e2';x.lineWidth=2.6;x.beginPath();x.moveTo(34.6,24.3);x.bezierCurveTo(45.6,23.6,46.2,33.5,38.2,34.8);x.stroke();
   x.restore();
   const d=x.getImageData(0,0,N,N).data,L=new Float32Array(N*N);
   for(let i=0;i<N*N;i++)L[i]=d[i*4];
@@ -37,8 +36,8 @@ function svg(N,size,inset,rounded){
   for(let y=0;y<N;y++)for(let x=0;x<N;x++)if(g[y*N+x])s+=`<circle cx="${(o+(x+.5)*pitch).toFixed(2)}" cy="${(o+(y+.5)*pitch).toFixed(2)}" r="${r.toFixed(2)}" fill="${CR}"/>`;
   // red accent: a short line under the server's base, like the edge of a scale
   const u=N/48;
-  for(let y=0;y<N;y++)for(let x=0;x<N;x++){const yy=(y+.5)/u,xx=(x+.5)/u;if(yy>46.2&&yy<47.6&&xx>14&&xx<34)s+=`<circle cx="${(o+(x+.5)*pitch).toFixed(2)}" cy="${(o+(y+.5)*pitch).toFixed(2)}" r="${r.toFixed(2)}" fill="${RED}"/>`;}
+  for(let y=0;y<N;y++)for(let x=0;x<N;x++){const yy=(y+.5)/u,xx=(x+.5)/u;if(yy>46.6&&yy<47.9&&xx>10&&xx<38)s+=`<circle cx="${(o+(x+.5)*pitch).toFixed(2)}" cy="${(o+(y+.5)*pitch).toFixed(2)}" r="${r.toFixed(2)}" fill="${RED}"/>`;}
   return s+'</svg>';
 }
-window.OUT={icon:svg(48,512,.76),mask:svg(48,512,.62),fav:svg(24,64,.94,true)};
+window.OUT={icon:svg(48,512,.80),mask:svg(48,512,.64),fav:svg(24,64,.94,true)};
 </script>

@@ -63,7 +63,7 @@
         totalS: laps.length ? laps[laps.length - 1].atS : e, steepS: plan.method === 'frenchpress' ? (find('Plunged') || e) : 0 };
       if (plan.method === 'frenchpress') timing.totalS = timing.steepS;
       s.close();
-      setTimeout(() => A().rate(Object.assign({}, plan.draft, { timing, at: Date.now() }), true), 220);
+      setTimeout(() => openQuick(Object.assign({}, plan.draft, { timing, at: Date.now() }), { fresh: true }), 220);
     }
     s.el.addEventListener('click', ev => {
       const b = ev.target.closest('[data-a]'); if (!b) return;
@@ -111,7 +111,7 @@
   const SKIP_LAPS = ['Bloom ended', 'Drawdown done', 'Plunged', 'Poured', 'Pressed'];
 
   /* ---------- rating sheet ---------- */
-  function openRate(brew, isNew) {
+  function openRate(brew, isNew, opts) {
     const S = A().state, bean = S.beans.find(b => b.id === brew.beanId) || { name: 'House recipe', bagNotes: [] };
     const d = clone(brew); d.attrs = d.attrs || {}; d.tasted = d.tasted || []; d.bagMatch = d.bagMatch || {}; d.issues = d.issues || []; d.timing = d.timing || {}; d.grind = d.grind || {};
     const ui = { fam: null, q: '' }, fp = d.method === 'frenchpress';
@@ -176,7 +176,7 @@
       g.source = !g.grinder || C().isCafe(C().grinderByName(g.grinder, grinders)) ? 'shop' : 'home';
       d.bagMatch = Object.fromEntries(Object.entries(d.bagMatch).filter(([n, v]) => v && (bean.bagNotes || []).includes(n)));
       d.timing.bloomS = d.method === 'pourover' ? num(d.timing.bloomS) || 0 : 0;
-      d.updatedAt = Date.now();
+      d.updatedAt = Date.now(); if (d.pending) d.pending = false;
       if (!d.at) d.at = Date.now();
     }
     function showDx() {
@@ -199,7 +199,7 @@
 
     const s = sheet({ title: isNew ? 'Rate this cup' : 'Edit cup', full: true, body: html``, footer: html``, onClose: () => A().refresh() });
     const draw = () => { s.render(form()); pickerSel(); pickerRes(); };
-    s.renderFooter(footer()); draw();
+    if (opts && opts.dx) { sync(); showDx(); } else { s.renderFooter(footer()); draw(); }
 
     s.el.addEventListener('click', async e => {
       const t = e.target.closest('button'); if (!t) return;
@@ -235,6 +235,60 @@
         d.timing.laps = l.sort((x, y) => x.atS - y.atS);
       } else if (t.dataset.f === 'timing.bloomS') { bloomChips(); }
     });
+  }
+
+  /* ---------- quick follow-up: the few questions after a brew, on one screen ---------- */
+  const QUICK_ISSUES = ['sour', 'bitter', 'weak', 'strong', 'clogged', 'fast-drawdown'];
+  const hmq = at => { const t = new Date(at); return t.getHours() + ':' + String(t.getMinutes()).padStart(2, '0'); };
+  function openQuick(brew, o) {
+    o = o || {};
+    const S = A().state, bean = S.beans.find(b => b.id === brew.beanId) || { name: brew.beanName || 'House recipe', bagNotes: [] };
+    const d = clone(brew); d.bagMatch = d.bagMatch || {}; d.issues = d.issues || []; d.timing = d.timing || {}; d.timing.laps = d.timing.laps || []; d.comment = d.comment || '';
+    const fresh = !!o.fresh, fp = d.method === 'frenchpress', notes = bean.bagNotes || [];
+    let more = false, handled = false;
+    const totalNow = () => (fp ? d.timing.steepS || d.timing.totalS : d.timing.totalS) || 0;
+    const bmRows = () => html`${notes.map(n => html`<div class="bmrow"><span class="bmn"><i class="${U.pat(U.notePat(n))}"></i>${n}</span><div class="tri" role="group" aria-label="${n}">${['found', 'faint', 'missed'].map(v => html`<button type="button" class="${v}" data-bm="${n}|${v}" aria-pressed="${String(d.bagMatch[n] === v)}">${v[0].toUpperCase() + v.slice(1)}</button>`)}</div></div>`)}`;
+    const issueChips = () => { const all = KB().issues, top = QUICK_ISSUES.map(id => all.find(x => x.id === id)).filter(Boolean), rest = all.filter(x => !QUICK_ISSUES.includes(x.id));
+      return html`${(more ? top.concat(rest) : top).map(x => html`<button type="button" class="chip bad" data-is="${x.id}" aria-pressed="${String(d.issues.includes(x.id))}">${x.label}</button>`)}<button type="button" class="chip" data-more="1" aria-expanded="${String(more)}">${more ? 'Fewer' : 'More'}</button>`; };
+    const form = () => html`<p class="lbl rhead">BREWED ${hmq(d.at)} · ${mLabel(d.method).toUpperCase()} · ${d.doseG} G → ${d.waterG} G</p>
+      <section class="qsec"><div class="lbl">SCORE</div>${scoreHtml(d.rating)}</section>
+      <section class="qsec"><div class="lbl">TOTAL TIME FROM YOUR SCALE</div>
+        <div class="trow"><label class="tlab" for="q-total">${fp ? 'Steep finished' : d.method === 'aeropress' ? 'Press done' : 'Drawdown finished'}</label><input id="q-total" class="tinput" type="text" inputmode="numeric" autocomplete="off" placeholder="0:00" aria-label="Total time in minutes and seconds" value="${totalNow() ? C().fmtTime(totalNow()) : ''}"></div>
+        <div class="chips" id="q-chips" role="group" aria-label="Quick total times">${totalChips(d.method).map(v => html`<button type="button" class="chip" data-tt="${v}" aria-pressed="${String(totalNow() === v)}">${C().fmtTime(v)}</button>`)}</div></section>
+      ${notes.length ? html`<section class="qsec"><div class="lbl">THE BAG’S NOTES</div><div id="q-bm">${bmRows()}</div></section>` : ''}
+      <section class="qsec"><div class="lbl">ANYTHING OFF?</div><div class="chips" id="q-is">${issueChips()}</div></section>
+      <section class="qsec"><label class="field"><span>One line</span><input type="text" id="q-note" maxlength="140" autocomplete="off" placeholder="Anything worth remembering" value="${d.comment}"></label></section>`;
+    const foot = html`<button class="btn primary block" data-a="save">Save</button><div class="qrow"><button class="tbtn" data-a="more">More detail</button><button class="tbtn" data-a="idk">I don’t remember</button>${fresh ? '' : html`<button class="tbtn danger" data-a="discard">Discard</button>`}</div>`;
+    const s = sheet({ title: 'How was the ' + bean.name + '?', cls: 'quick', body: form(), footer: foot, onClose: () => { if (!handled && !fresh && brew.pending) A().dismissPending(brew.id); A().refresh(); } });
+    const paintScore = () => { $('#r-score', s.el).outerHTML = scoreHtml(d.rating).s; };
+    const tidy = () => { d.bagMatch = Object.fromEntries(Object.entries(d.bagMatch).filter(([n, v]) => v && notes.includes(n))); d.updatedAt = Date.now(); if (!d.at) d.at = Date.now(); };
+    const setTotal = v => { d.timing.totalS = v; if (fp) d.timing.steepS = v; $$('#q-chips [data-tt]', s.el).forEach(b => b.setAttribute('aria-pressed', String(+b.dataset.tt === v))); };
+    const done = fn => { handled = true; s.close(); setTimeout(fn, 240); };
+    s.el.addEventListener('click', async e => {
+      const t = e.target.closest('button'); if (!t) return;
+      if (t.dataset.star) { const r = t.getBoundingClientRect(), i = +t.dataset.star; d.rating = e.clientX - r.left < r.width / 2 ? i - 0.5 : i; haptic(6); paintScore(); }
+      else if (t.dataset.bm) { const [n, v] = t.dataset.bm.split('|'); d.bagMatch[n] = d.bagMatch[n] === v ? null : v; set($('#q-bm', s.el), bmRows()); }
+      else if (t.dataset.is) { const id = t.dataset.is; d.issues = d.issues.includes(id) ? d.issues.filter(x => x !== id) : [...d.issues, id]; t.setAttribute('aria-pressed', d.issues.includes(id)); }
+      else if (t.dataset.more) { more = !more; set($('#q-is', s.el), issueChips()); }
+      else if (t.dataset.tt) { const v = +t.dataset.tt; setTotal(v); $('#q-total', s.el).value = C().fmtTime(v); haptic(6); }
+      else if (t.dataset.a === 'save') {
+        if (!d.rating) { toast('Give the cup a score first.'); return; }
+        tidy(); d.pending = false; await A().saveBrew(d); done(() => openRate(d, false, { dx: true }));
+      } else if (t.dataset.a === 'idk') {
+        tidy(); d.pending = false; d.rating = null; await A().saveBrew(d); done(() => toast('Logged without a rating.'));
+      } else if (t.dataset.a === 'more') { tidy(); done(() => openRate(d, true)); }
+      else if (t.dataset.a === 'discard') { done(() => A().deleteBrewUndo(d.id, 'Brew discarded.')); }
+    });
+    s.el.addEventListener('keydown', e => {
+      const st = e.target.closest('.cups'); if (!st || !/Arrow/.test(e.key)) return; e.preventDefault();
+      d.rating = Math.min(5, Math.max(0.5, (d.rating || 0) + (/Right|Up/.test(e.key) ? 0.5 : -0.5))); paintScore(); $('.cups', s.el).focus();
+    });
+    s.el.addEventListener('input', e => {
+      const t = e.target;
+      if (t.id === 'q-total') { t.value = digitsToTime(t.value); setTotal(timeToS(t.value) || 0); }
+      else if (t.id === 'q-note') d.comment = t.value;
+    });
+    return s;
   }
 
   /* ---------- add / edit bag ---------- */
@@ -322,5 +376,5 @@
     });
   }
 
-  B.rate = { openTimer, openRate, openBeanForm, scoreHtml };
+  B.rate = { openTimer, openRate, openQuick, openBeanForm, scoreHtml };
 })();

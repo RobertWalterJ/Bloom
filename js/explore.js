@@ -133,6 +133,7 @@
   }
   function openOrigin(name) {
     if (!KB().origins[name]) return;
+    if (learnTab() !== 'atlas') setLearnTab('atlas');
     if (B.globe) B.globe.focus(name);
     if (card && !card.closed) {
       card.render(originBody(name)); $('h2', card.el).textContent = name; card.el.setAttribute('aria-label', name); card.body.scrollTop = 0; card.el.focus({ preventScroll: true }); return;
@@ -169,11 +170,16 @@
     }
     if (kind === 'varieties') return html`<h1 class="title">Varieties</h1><p class="lede">The coffee plant's family tree.</p>${Object.entries(kb.varieties).map(([k, v]) => tsec(v.lineage ? v.lineage.toUpperCase() : 'VARIETY', k, html`<p class="prose-p">${v.summary} ${v.cup}</p>`))}`;
     if (kind === 'glossary') return html`<h1 class="title">Troubleshooting</h1><p class="lede">What each problem usually means, and what to try.</p>${['taste', 'flow', 'strength'].map(g => html`<section class="sec tight"><div class="lbl">${g.toUpperCase()}</div>${kb.issues.filter(x => x.group === g).map(x => html`<details class="disc"><summary><b>${x.label}</b>${icon('down')}</summary><div class="lbl sub">COMMON CAUSES</div><ul class="tight">${x.causes.map(t => html`<li>${t}</li>`)}</ul><div class="lbl sub">TRY</div><ul class="tight">${x.fixes.map(t => html`<li>${t}</li>`)}</ul></details>`)}</section>`)}`;
+    const tab = learnTab(), tabs = [['reads', 'READS'], ['atlas', 'ATLAS'], ['guides', 'GUIDES']];
     return html`<h1 class="title">Learn</h1><p class="lede">Short reads for curious brewers.</p>
-      ${atlas(kb)}
-      <section class="sec"><div class="lbl">READS</div><div class="list">${kb.articles.map((a, i) => row('#/learn/a/' + a.id, String(i + 1).padStart(2, '0'), a.title, a.kicker, a.minutes + ' MIN'))}</div></section>
-      <section class="sec"><div class="lbl">EXPLORE</div><div class="list">${row('#/learn/origins', '↳', 'All origins', Object.keys(kb.origins).length + ' origins, A to Z')}${row('#/learn/processes', '↳', 'Processes', Object.keys(kb.processes).slice(0, 4).join(', ') + ' and more')}${row('#/learn/varieties', '↳', 'Varieties', Object.keys(kb.varieties).length + ' varieties')}${row('#/learn/glossary', '↳', 'Troubleshooting', 'Sour, bitter, slow, silty and more')}</div></section>`;
+      <div class="learnseg"><div class="seg three" role="group" aria-label="Learn sections">${tabs.map(([k, l]) => html`<button type="button" data-act="learn-tab" data-v="${k}" aria-pressed="${tab === k}">${l}</button>`)}</div></div>
+      ${tab === 'atlas' ? atlas(kb) : tab === 'guides' ? html`<section class="sec"><div class="lbl">GUIDES</div><div class="list">${row('#/learn/processes', '↳', 'Processes', Object.keys(kb.processes).slice(0, 4).join(', ') + ' and more')}${row('#/learn/varieties', '↳', 'Varieties', Object.keys(kb.varieties).length + ' varieties')}${row('#/learn/glossary', '↳', 'Troubleshooting', 'Sour, bitter, slow, silty and more')}${row('#/learn/origins', '↳', 'All origins', Object.keys(kb.origins).length + ' origins, A to Z')}</div></section>`
+      : html`<section class="sec"><div class="list">${kb.articles.map((a, i) => row('#/learn/a/' + a.id, String(i + 1).padStart(2, '0'), a.title, a.kicker, a.minutes + ' MIN'))}</div></section>`}`;
   }
+  /* Learn sections: READS is the default on a first visit; the last choice is remembered */
+  const LT = ['reads', 'atlas', 'guides'];
+  function learnTab() { try { const v = JSON.parse(localStorage.getItem('bloom:learnTab')); return LT.includes(v) ? v : 'reads'; } catch (e) { return 'reads'; } }
+  function setLearnTab(v) { if (!LT.includes(v)) return; try { localStorage.setItem('bloom:learnTab', JSON.stringify(v)); } catch (e) { /* ignore */ } }
 
   /* ---------- roaster note composer ---------- */
   function openRoasterNote(bean) {
@@ -196,6 +202,7 @@
     'ins-grinder': el => { A().ui.insights.grinder = el.dataset.v; A().rerender(); },
     'ins-open': el => { const u = A().ui.insights; u.open = u.open === el.dataset.v ? '' : el.dataset.v; A().rerender(); },
     'origin-open': el => openOrigin(el.dataset.v),
+    'learn-tab': el => { setLearnTab(el.dataset.v); A().rerender(); window.scrollTo(0, 0); },
     'roaster-note': el => openRoasterNote(A().state.beans.find(b => b.id === el.dataset.v))
   });
   B.views = { insights, learn };

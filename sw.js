@@ -1,8 +1,8 @@
 /* Bloom service worker. Every cache name starts with "bloom-shell-"; other apps on this origin are never touched. */
-const SHELL = 'bloom-shell-v2';
-const FONTS = 'bloom-shell-fonts';
+const SHELL = 'bloom-shell-v3';
 const FILES = ['./', 'index.html', 'css/app.css', 'js/kb.js', 'js/db.js', 'js/calc.js', 'js/insights.js', 'js/ui.js',
-  'js/rate.js', 'js/explore.js', 'js/app.js', 'icons/favicon.svg', 'icons/icon-192.png', 'icons/icon-512.png'];
+  'js/rate.js', 'js/explore.js', 'js/app.js', 'icons/favicon.svg', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/stipple.png', 'icons/mug-dither.png', 'icons/mug-dither-dark.png',
+  'fonts/doto.woff2', 'fonts/space-grotesk.woff2', 'fonts/space-mono-400.woff2', 'fonts/space-mono-700.woff2'];
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(SHELL).then(c => c.addAll(FILES)).then(() => self.skipWaiting()));
@@ -10,7 +10,7 @@ self.addEventListener('install', e => {
 
 self.addEventListener('activate', e => {
   e.waitUntil(caches.keys()
-    .then(keys => Promise.all(keys.filter(k => k.startsWith('bloom-shell-') && k !== SHELL && k !== FONTS).map(k => caches.delete(k))))
+    .then(keys => Promise.all(keys.filter(k => k.startsWith('bloom-shell-') && k !== SHELL).map(k => caches.delete(k))))
     .then(() => self.clients.claim()));
 });
 
@@ -26,7 +26,6 @@ self.addEventListener('fetch', e => {
   const req = e.request;
   if (req.method !== 'GET') return;
   const url = new URL(req.url);
-  if (url.hostname === 'fonts.googleapis.com' || url.hostname === 'fonts.gstatic.com') return e.respondWith(swr(FONTS, req));
   if (url.origin !== location.origin) return;
   if (url.pathname.endsWith('manifest.webmanifest')) {
     return e.respondWith(fetch(req).catch(() => caches.open(SHELL).then(c => c.match(req))));

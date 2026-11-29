@@ -14,10 +14,14 @@ This app shares `https://robertwalterj.github.io/` with all of Robert's other ap
 - Changing the id or scope makes Chrome treat this as a new app: tell Robert to uninstall and reinstall.
 - If Chrome says "already installed" when it is not, add an in-page Install button (`beforeinstallprompt`) before anything drastic. Never suggest clearing site data for the whole origin without warning, because it resets every app's saved progress.
 
+## Design
+
+`DESIGN.md` is binding (tokens, type, components, copy voice, the section 7 duotone amendment and the mug illustration in section 8). Read it before touching any UI. In short: two tones (cream and ink, inverted in dark) plus one signal red used rarely; flavour families and bag identities are 1-bit patterns (`.pat .pN` in `ui.js`), always with a text label; bag photos are Atkinson-dithered masks stored in the photo record (`dither`, `ditherFull`) and shown in fixed print tones; radius is 4 px; Doto (never below 32 px, always `ROND` 100), Space Grotesk and Space Mono are self-hosted in `fonts/` and precached by `sw.js` (shell cache `bloom-shell-v3`, no Google Fonts).
+
 ## Architecture
 
 - Vanilla HTML/CSS/JS, no build, no deps. Classic scripts load in order: kb, db, calc, insights, ui, rate, explore, app, all attached to `window.Bloom`.
 - `js/kb.js` is the knowledge base (`window.KB`), written separately; the app reads it defensively.
 - `db.js` wraps IndexedDB `bloom-notebook` (beans, brews, photos) and localStorage `bloom:*`; `calc.js` is dose, recipes and grind maths; `insights.js` is analytics, diagnosis and the roaster note.
-- `ui.js` has the safe `html` template tag, sheets (one history entry each), lazy photos, SVG charts; `rate.js` has timer, rating and bag forms; `explore.js` has Insights and Learn; `app.js` has state, router and the other screens.
+- `ui.js` has the safe `html` template tag, icons, sheets (one history entry each), lazy dithered photos, pattern identity, and the instruments (detent scale, rings, dot meters, dot-plot charts, the mug); `rate.js` has the timer, rating sheet with the extraction-map diagnosis, and the bag form; `explore.js` has Insights and Learn; `app.js` has state, router, the Brew dial and the other screens. Brew restores the last-used bag, method, volume and strength from `bloom:last`; there is no welcome screen.
 - Beans are usually ground at the café, so the bag's `shopGrind` is the primary grind record; the home grinder path is optional in Settings.

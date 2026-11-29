@@ -74,7 +74,7 @@
     return [
       { id: 'grind', title: grinder ? 'Grind setting on ' + grinder : 'Grind (1 fine to 10 coarse)', get: b => (grinder ? (b.grind.grinder === grinder && b.grind.setting != null ? +b.grind.setting : null) : b.grind && b.grind.index), fmt: v => String(r1(v)), say: grinder ? null : v => lc(C().nearestDescriptor(v).label), unit: '', words: 'grind' },
       { id: 'ratio', title: 'Ratio (water per g of coffee)', get: b => b.ratio || (b.doseG && b.waterG / b.doseG), fmt: v => '1:' + r1(v), unit: '', words: 'ratio' },
-      method === 'pourover' && { id: 'bloom', title: 'Bloom length (s)', get: b => b.timing && b.timing.bloomS, fmt: v => Math.round(v) + ' s', unit: '', words: 'bloom' },
+      method === 'pourover' && { id: 'bloom', title: 'Bloom length (s)', get: b => { const v = b.timing && b.timing.bloomS; return v >= 10 && v <= 180 ? v : null; /* a mis-tapped lap is not a bloom */ }, fmt: v => Math.round(v) + ' s', unit: '', words: 'bloom' },
       { id: 'time', title: method === 'frenchpress' ? 'Steep time' : 'Total time', get: total, fmt: fmtT, unit: '', words: method === 'frenchpress' ? 'steep' : 'total time' },
       { id: 'temp', title: 'Water temperature (°C)', get: b => b.tempC, fmt: v => Math.round(v) + ' °C', unit: '', words: 'temperature' }
     ].filter(Boolean);
@@ -279,6 +279,20 @@
     return { verdict, verdictLabel: VERDICT[verdict], headline, reasons, nextTime: next, fixed, bagNotes, grindDir, grindWhy, scores: sc };
   }
 
+
+  /* extraction map: a simplified brew control chart. x is under (-1) to over (+1) extraction, y is weak (-1) to strong (+1), both read from the diagnosis evidence */
+  function mapPoint(brew, dx) {
+    const sc = (dx && dx.scores) || { under: 0, over: 0, uneven: 0 }, ratio = brew.ratio || (brew.doseG && brew.waterG / brew.doseG) || 16.7, iss = brew.issues || [], a = brew.attrs || {};
+    let x = (sc.over - sc.under) / 3.5;
+    if (a.bitterness >= 4) x += 0.15; if (a.sweetness >= 4 && a.bitterness <= 2) x *= 0.5;
+    let y = (16.7 - ratio) / 3.2;
+    if (iss.includes('weak')) y = Math.min(y - 0.3, -0.45);
+    if (iss.includes('strong')) y = Math.max(y + 0.3, 0.45);
+    if (a.body) y += (a.body - 3) * 0.06;
+    const clip = v => Math.max(-0.92, Math.min(0.92, v));
+    return { x: clip(x), y: clip(y), uneven: dx ? dx.verdict === 'uneven' || sc.uneven >= 2 : false };
+  }
+
   /* ---------- roaster note ---------- */
   function roasterNote(bean, brews, settings) {
     const st = beanStats(bean, brews), best = st.best, kb = KB();
@@ -304,5 +318,5 @@
     return lines.join('\n');
   }
 
-  B.insights = { MIN_N, mean, r1, quantile, shrink, canon, familyOf, ctx, overview, favourites, topNotes, leaders, sweetSpots, freshnessCurve, issueStats, noteAccuracy, palate, discovery, statsFor, beanStats, diagnose, roasterNote, tastedSet, list, lc, mLabel, total };
+  B.insights = { MIN_N, mean, r1, quantile, shrink, canon, familyOf, ctx, overview, favourites, topNotes, leaders, sweetSpots, freshnessCurve, issueStats, noteAccuracy, palate, discovery, statsFor, beanStats, diagnose, roasterNote, mapPoint, tastedSet, list, lc, mLabel, total };
 })();

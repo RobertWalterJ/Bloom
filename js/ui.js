@@ -135,6 +135,7 @@
       if (!en.isIntersecting) return; io.unobserve(en.target);
       const el = en.target, sc = el._scope, full = el.dataset.kind === 'full';
       B.db.get('photos', el.dataset.photo).then(async rec => {
+        if (rec && !rec.blob && B.sync) rec = await B.sync.fetchPhoto(rec); /* pulled from the sync server on first view */
         if (!rec || !el.isConnected) return;
         let mask; try { mask = await B.db.ensureDither(rec, full); } catch (e) { mask = null; }
         if (!el.isConnected) return;

@@ -352,13 +352,14 @@
         <label class="field"><span>Default grinder</span><select data-set="defaultGrinder">${s.grinders.map(g => html`<option ${g.name === s.defaultGrinder ? raw('selected') : ''}>${g.name}</option>`)}</select></label>
         ${s.grinders.map((g, i) => html`<div class="grid3" style="align-items:end"><label class="field"><span>Name</span><input type="text" value="${g.name}" data-g="${i}.name" aria-label="Name"></label><label class="field"><span>Finest</span><input type="number" value="${g.min}" data-g="${i}.min"></label><label class="field"><span>Coarsest</span><input type="number" value="${g.max}" data-g="${i}.max"></label></div>`)}
         <button class="btn sm" data-act="grinder-add">Add a grinder</button></details></section>
-      <section class="sec"><div class="lbl">YOUR DATA</div><p class="small muted">Everything lives on this device.</p><div id="store-meter"></div><p class="small muted" id="store-info">Checking storage.</p>
+      <section class="sec"><div class="lbl">YOUR DATA</div><p class="small muted">Everything lives on this device unless you turn on Sync below.</p><div id="store-meter"></div><p class="small muted" id="store-info">Checking storage.</p>
         <div class="grid2"><button class="btn" data-act="export" data-v="photos">Export with photos</button><button class="btn" data-act="export" data-v="plain">Export without photos</button></div>
         <div class="stack"><button class="btn block" data-act="export-csv">Export brews as CSV</button><button class="btn block" data-act="import">Import a Bloom file</button></div><input type="file" id="import-file" accept="application/json,.json" hidden></section>
+      ${B.syncUI ? B.syncUI.section() : ''}
       <section class="sec"><div class="lbl">INSTALL</div>${installEvt ? html`<button class="btn primary block" data-act="install">Install Bloom</button>` : html`<p class="small muted">Use your browser menu and choose Add to Home screen or Install app. It works offline once installed.</p>`}</section>
       <section class="sec"><div class="lbl">SAMPLE NOTEBOOK</div><p class="small muted">Illustrative bags and cups so you can see every screen working. Clearly marked, easy to remove.</p>${hasSample ? html`<button class="btn block" data-act="remove-sample">Remove sample data</button>` : html`<button class="btn block" data-act="load-sample">Load sample notebook</button>`}</section>
       <section class="sec"><div class="lbl">DANGER ZONE</div><button class="btn danger block" data-act="erase">Erase everything</button></section>
-      <p class="muted small foot">A notebook for curious brewers. Your data stays on this device.</p>`;
+      <p class="muted small foot">A notebook for curious brewers. Your data stays on this device unless you turn on Sync.</p>`;
   }
   async function afterSettings() {
     const i = await db.storageInfo(), el = $('#store-info'); if (!el) return;
@@ -425,6 +426,8 @@
   }
   const route = () => render(false);
   A.rerender = () => render(true);
+  /* called by js/sync.js after changes arrive from the server */
+  A.afterSync = async () => { await load(); const a = document.activeElement; if (!(a && a.closest && a.closest('#main') && /^(INPUT|SELECT|TEXTAREA)$/.test(a.tagName))) A.rerender(); };
   A.refresh = () => render(true);
 
   /* ---------- events ---------- */

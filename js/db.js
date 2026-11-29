@@ -18,13 +18,13 @@
   function open() {
     if (opening) return opening;
     opening = new Promise((resolve, reject) => {
-      const r = indexedDB.open(DB_NAME, 1);
+      const r = indexedDB.open(DB_NAME, 2);
       r.onupgradeneeded = () => {
-        const d = r.result;
-        d.createObjectStore('beans', { keyPath: 'id' }).createIndex('createdAt', 'createdAt');
-        const br = d.createObjectStore('brews', { keyPath: 'id' });
-        br.createIndex('beanId', 'beanId'); br.createIndex('at', 'at');
-        d.createObjectStore('photos', { keyPath: 'id' }).createIndex('beanId', 'beanId');
+        const d = r.result, has = n => d.objectStoreNames.contains(n);
+        if (!has('beans')) d.createObjectStore('beans', { keyPath: 'id' }).createIndex('createdAt', 'createdAt');
+        if (!has('brews')) { const br = d.createObjectStore('brews', { keyPath: 'id' }); br.createIndex('beanId', 'beanId'); br.createIndex('at', 'at'); }
+        if (!has('photos')) d.createObjectStore('photos', { keyPath: 'id' }).createIndex('beanId', 'beanId');
+        if (!has('outbox')) d.createObjectStore('outbox', { keyPath: 'key' }); /* v2: changes waiting to sync, incl. delete tombstones */
       };
       r.onsuccess = () => resolve(r.result);
       r.onerror = () => reject(r.error);
@@ -39,14 +39,79 @@
       t.onerror = t.onabort = () => reject(t.error);
     }));
   }
+  /* Sync outbox. Only records that sync (beans, brews, photos, settings) are tracked, never sample data, and only while this device is
+     connected to a sync server. Deletes leave a tombstone entry. Writes with { silent: true } (pulled records, caches) are not tracked. */
+  const SYNCED = { beans: 1, brews: 1, photos: 1 };
+  const tracking = () => { const c = ls.get('sync', null); return !!(c && c.key); };
+  const okey = (store, id) => store + ':' + id;
+  const rev = () => Date.now() + '.' + Math.random().toString(36).slice(2, 7);
+  const poke = () => { try { if (B.sync && B.sync.poke) B.sync.poke(); } catch (e) { /* ignore */ } };
+  function multi(stores, mode, fn) {
+    return open().then(d => new Promise((resolve, reject) => {
+      const t = d.transaction(stores, mode);
+      fn.apply(null, stores.map(n => t.objectStore(n)));
+      t.oncomplete = () => resolve();
+      t.onerror = t.onabort = () => reject(t.error);
+    }));
+  }
+  function stamp(store, obj, opts) {
+    if (!SYNCED[store] || opts.silent || obj.sample) return false;
+    if (!opts.keep || !obj.updatedAt) obj.updatedAt = Date.now();
+    return tracking();
+  }
+  const entry = (store, o) => ({ key: okey(store, o.id), store, id: o.id, updatedAt: o.updatedAt || Date.now(), deleted: false, rev: rev() });
+
   const db = {
-    uid, ls, open,
+    uid, ls, open, tracking,
+    /* outbox access for js/sync.js */
+    outboxAll: () => run('outbox', 'readonly', s => s.getAll()),
+    outboxDone: (list) => multi(['outbox'], 'readwrite', ob => list.forEach(e => {
+      const g = ob.get(e.key); g.onsuccess = () => { if (g.result && g.result.rev === e.rev) ob.delete(e.key); };
+    })),
+    outboxClear: () => run('outbox', 'readwrite', s => s.clear()),
+    outboxMark: (store, id, deleted) => run('outbox', 'readwrite', s => s.put({ key: okey(store, id), store, id, updatedAt: Date.now(), deleted: !!deleted, rev: rev() })),
+    /* queue every real (non-sample) record, used at the first sync with a server */
+    outboxDropIfOlder: (store, id, at) => multi(['outbox'], 'readwrite', ob => { const g = ob.get(okey(store, id)); g.onsuccess = () => { if (g.result && g.result.updatedAt <= at) ob.delete(okey(store, id)); }; }),
+    async markAll(o) {
+      for (const store of Object.keys(SYNCED)) {
+        for (const r of await run(store, 'readonly', s => s.getAll())) {
+          if (r.sample || (store === 'photos' && !r.blob)) continue;
+          if (!r.updatedAt) { r.updatedAt = r.at || r.createdAt || Date.now(); await run(store, 'readwrite', s => s.put(r)); }
+          await run('outbox', 'readwrite', s => s.put(entry(store, r)));
+        }
+      }
+      if (!(o && o.settings === false) && ls.get('settings', null)) await db.outboxMark('settings', 'main', false);
+    },
     all: store => run(store, 'readonly', s => s.getAll()),
     get: (store, id) => run(store, 'readonly', s => s.get(id)),
     byIndex: (store, index, key) => run(store, 'readonly', s => s.index(index).getAll(IDBKeyRange.only(key))),
-    put: (store, obj) => run(store, 'readwrite', s => s.put(obj)),
-    putMany: (store, list) => run(store, 'readwrite', s => { list.forEach(o => s.put(o)); }),
-    del: (store, id) => run(store, 'readwrite', s => s.delete(id)),
+    put(store, obj, opts) {
+      opts = opts || {};
+      const track = stamp(store, obj, opts);
+      if (!track) return run(store, 'readwrite', s => s.put(obj));
+      return multi([store, 'outbox'], 'readwrite', (s, ob) => { s.put(obj); ob.put(entry(store, obj)); }).then(poke);
+    },
+    putMany(store, list, opts) {
+      opts = opts || {};
+      let any = false; list.forEach(o => { if (stamp(store, o, opts)) any = true; });
+      if (!any) return run(store, 'readwrite', s => { list.forEach(o => s.put(o)); });
+      return multi([store, 'outbox'], 'readwrite', (s, ob) => list.forEach(o => { s.put(o); if (!o.sample) ob.put(entry(store, o)); })).then(poke);
+    },
+    /* delete a record; real records leave a tombstone for the server, sample data never does */
+    del(store, id, opts) {
+      opts = opts || {};
+      if (!SYNCED[store]) return run(store, 'readwrite', s => s.delete(id));
+      return multi([store, 'outbox'], 'readwrite', (s, ob) => {
+        const g = s.get(id);
+        g.onsuccess = () => {
+          const rec = g.result; s.delete(id);
+          if (opts.silent) { if (rec) { const k = ob.get(okey(store, id)); k.onsuccess = () => { if (k.result && k.result.updatedAt <= (opts.at || Infinity)) ob.delete(okey(store, id)); }; } return; }
+          if (!rec) return;
+          if (rec.sample || !tracking()) ob.delete(okey(store, id));
+          else ob.put({ key: okey(store, id), store, id, updatedAt: Date.now(), deleted: true, rev: rev() });
+        };
+      }).then(() => { if (!opts.silent) poke(); });
+    },
     clear: store => run(store, 'readwrite', s => s.clear()),
     async deleteBean(id) {
       const brews = await db.byIndex('brews', 'beanId', id);
@@ -78,7 +143,10 @@
       Object.keys(DEFAULTS.methods).forEach(m => { methods[m] = Object.assign({}, DEFAULTS.methods[m], (s.methods || {})[m]); });
       return Object.assign({}, DEFAULTS, s, { methods, grinders: s.grinders && s.grinders.length ? s.grinders : DEFAULTS.grinders, roasters: s.roasters || DEFAULTS.roasters });
     },
-    set(patch) { ls.set('settings', Object.assign({}, ls.get('settings', {}), patch)); }
+    set(patch) {
+      ls.set('settings', Object.assign({}, ls.get('settings', {}), patch, { updatedAt: Date.now() }));
+      if (tracking()) db.outboxMark('settings', 'main', false).then(poke).catch(() => {});
+    }
   };
 
   /* photos: never keep originals. Long edge 1600 px (q .8) plus a 360 px thumbnail. */
@@ -120,13 +188,19 @@
     bmp.close && bmp.close();
     return { id: uid(), beanId, blob: main.blob, thumb: thumb.blob, dither: dth, w: main.w, h: main.h, at: Date.now() };
   };
+  /* thumbnail and dither for a photo whose compressed JPEG came from the sync server (the JPEG itself is kept as received) */
+  db.derivePhoto = async function (blob) {
+    const bmp = await createImageBitmap(blob), thumb = await scale(bmp, 360, 0.75), dth = await dither(bmp, 180);
+    bmp.close && bmp.close();
+    return { thumb: thumb.blob, dither: dth };
+  };
   /* masks for photos saved before dithering, or the larger hero mask on first view; cached in the record */
   db.ensureDither = async function (rec, full) {
     const key = full ? 'ditherFull' : 'dither';
     if (rec[key]) return rec[key];
     const bmp = await createImageBitmap(full ? rec.blob : rec.thumb);
     rec[key] = await dither(bmp, full ? 480 : 180); bmp.close && bmp.close();
-    try { await db.put('photos', rec); } catch (e) { /* cache only */ }
+    try { await db.put('photos', rec, { silent: true }); } catch (e) { /* cache only */ }
     return rec[key];
   };
   db.persist = async function () {
@@ -148,7 +222,7 @@
     const [beans, brews] = await Promise.all([db.all('beans'), db.all('brews')]);
     const out = { app: 'bloom', version: 1, exportedAt: new Date().toISOString(), settings: db.settings.get(), beans, brews, photos: [] };
     if (withPhotos) {
-      for (const p of await db.all('photos')) out.photos.push({ id: p.id, beanId: p.beanId, w: p.w, h: p.h, at: p.at, data: await blobToData(p.blob) });
+      for (const p of (await db.all('photos')).filter(x => x.blob)) out.photos.push({ id: p.id, beanId: p.beanId, w: p.w, h: p.h, at: p.at, data: await blobToData(p.blob) });
     }
     return out;
   };
@@ -166,7 +240,7 @@
       if (photoIds.has(p.id) || !p.data) continue;
       const blob = await (await fetch(p.data)).blob();
       const full = await db.makePhoto(blob, p.beanId);
-      await db.put('photos', Object.assign(full, { id: p.id, at: p.at || full.at }));
+      await db.put('photos', Object.assign(full, { id: p.id, at: p.at || full.at }), { keep: true });
       photoIds.add(p.id); res.photos++;
     }
     const merge = async (store, list) => {
@@ -175,7 +249,7 @@
         const cur = have[store].get(item.id);
         if (!cur) { keep.push(item); res.added++; } else if ((item.updatedAt || 0) > (cur.updatedAt || 0)) { keep.push(item); res.updated++; } else res.skipped++;
       }
-      await db.putMany(store, keep);
+      await db.putMany(store, keep, { keep: true });
     };
     data.beans.forEach(b => { b.photoIds = (b.photoIds || []).filter(id => photoIds.has(id)); });
     await merge('beans', data.beans);

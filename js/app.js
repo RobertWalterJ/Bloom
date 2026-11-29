@@ -9,7 +9,7 @@
   const mLabel = m => (KB().methods[m] || { label: m }).label;
   const state = { beans: [], brews: [], settings: db.settings.get() };
   const scope = { urls: [] };
-  const A = (B.app = { state, ui: { insights: { board: 'origins', method: '', grinder: '', open: '', scope: 'pourover' }, shelf: { q: '', off: false }, journal: { method: '', bean: '' }, settings: { more: false } } });
+  const A = (B.app = { state, ui: { insights: { board: 'origins', method: '', grinder: '', open: '', scope: 'pourover' }, shelf: { q: '', off: false }, journal: { method: '', bean: '' }, settings: { more: false, lab: false } } });
   B.acts = B.acts || {};
   const beanOf = id => state.beans.find(b => b.id === id);
   const off = b => b.status === 'finished' || b.status === 'tossed';
@@ -151,7 +151,7 @@
   function maybePrompt() {
     if (document.querySelector('.sheet') || document.visibilityState === 'hidden') return;
     const b = pendings().find(x => !flags()[x.id] && Date.now() - x.at >= PEND_MIN);
-    if (b) A.openQuick(b);
+    if (b) { A.openQuick(b); if (B.sound) B.sound.play('ready'); }
   }
   A.maybePrompt = maybePrompt; A.expirePending = expirePending;
 
@@ -202,8 +202,9 @@
   }
   function setVol(ml) {
     ml = clamp(Math.round(ml), 100, 1000); if (ml === draft.ml) return;
-    draft.ml = ml; const i = $('#b-ml-in'); if (i) i.value = ml;
+    const prevMl = draft.ml; draft.ml = ml; const i = $('#b-ml-in'); if (i) i.value = ml;
     if (ml % 10 === 0) haptic(4);
+    if (B.sound) B.sound.play('step', ml < prevMl ? -1 : 1);
     brewOut();
   }
   function brewOut() {
@@ -261,7 +262,7 @@
     'bag-picker': openPicker,
     'method-sheet': openMethodSheet,
     'ratio-sheet': openRatioSheet,
-    'keep-on': el => { keepOn = !keepOn; el.setAttribute('aria-pressed', String(keepOn)); if (keepOn) holdLock(); else dropLock(); haptic(6); },
+    'keep-on': el => { keepOn = !keepOn; B.sound && B.sound.hold('keep', keepOn); el.setAttribute('aria-pressed', String(keepOn)); if (keepOn) holdLock(); else dropLock(); haptic(6); },
     'set-scale': el => { db.settings.set({ timeOnScale: el.dataset.v === 'true' }); state.settings = db.settings.get(); A.rerender(); },
     'set-method': el => { db.settings.set({ defaultMethod: el.dataset.v }); state.settings = db.settings.get(); draft.method = el.dataset.v; draft.brewer = ''; draft.ratio = null; saveDraft(); A.rerender(); },
     orig: el => { const on = el.getAttribute('aria-pressed') !== 'true'; el.setAttribute('aria-pressed', String(on)); $('#gallery').classList.toggle('orig', on); },
@@ -384,7 +385,7 @@
     'bean-delete': el => A.deleteBagSheet(el.dataset.v)
   });
   A.endBag = async (id, status, note) => {
-    const b = beanOf(id); if (!b) return; const prev = await A.setStatus(id, status, note); haptic(6); A.rerender();
+    const b = beanOf(id); if (!b) return; const prev = await A.setStatus(id, status, note); haptic(6); if (B.sound && status !== 'active') B.sound.play(status === 'tossed' ? 'tossed' : 'finished'); A.rerender();
     U.undoToast(status === 'active' ? 'Back on the shelf.' : status === 'tossed' ? 'Tossed. It is off the shelf.' : 'Finished. It is off the shelf.', () => A.restoreStatus(id, prev));
   };
   /* Tossed asks for an optional one-line reason */
@@ -411,7 +412,7 @@
         <div class="stack">${n ? html`<button class="btn block" data-del="keep">Delete bag only, keep its ${n === 1 ? 'cup' : 'cups'}</button><button class="btn danger block" data-del="all">Delete bag and its ${n === 1 ? 'cup' : n + ' cups'}</button>` : html`<button class="btn danger block" data-del="all">Delete bag</button>`}<button class="btn block" data-close>Cancel</button></div>`,
       onClose: async () => {
         if (!pick) return;
-        const snap = await A.removeBean(id, pick === 'keep'); location.hash = '#/shelf'; haptic(10); A.rerender();
+        const snap = await A.removeBean(id, pick === 'keep'); location.hash = '#/shelf'; haptic(10); if (B.sound) B.sound.play('delete'); A.rerender();
         U.undoToast('Bag deleted.', async () => { await A.restoreBean(snap); A.rerender(); toast('Bag restored.'); });
       } });
     s.el.addEventListener('click', e => { const t = e.target.closest('[data-del]'); if (t) { pick = t.dataset.del; s.close(); } });
@@ -460,7 +461,7 @@
   });
   /* delete a cup now, with an Undo toast; the rating sheet's Delete button uses the same path */
   A.deleteBrewUndo = async (id, msg) => {
-    const snap = await A.removeBrew(id); haptic(10); A.rerender();
+    const snap = await A.removeBrew(id); haptic(10); if (B.sound) B.sound.play('delete'); A.rerender();
     U.undoToast(msg || 'Cup deleted.', async () => { await A.restoreBrew(snap); A.rerender(); toast(msg ? 'Brew restored.' : 'Cup restored.'); });
   };
   (function swipe() {
@@ -515,6 +516,7 @@
       ${B.syncUI ? B.syncUI.section() : ''}
       ${canInstall() ? html`<button class="instrow" data-act="install">${icon('download')}<span class="ct"><b>Install Bloom</b><span class="small muted">Open it like any other app, even offline</span></span>${icon('chev')}</button>` : ''}
       <section class="sec" id="set-look"><div class="lbl">APPEARANCE</div><div class="seg three" role="group" aria-label="Theme">${[['auto', 'Auto'], ['light', 'Light'], ['dark', 'Dark']].map(([k, l]) => html`<button data-act="theme" data-v="${k}" aria-pressed="${pr(theme === k)}"><span>${l}</span></button>`)}</div></section>
+      ${B.sound ? B.sound.section() : ''}
       <section class="sec" id="set-method"><div class="lbl" id="dm-l">DEFAULT METHOD</div><div class="seg three" role="group" aria-labelledby="dm-l">${Object.entries(KB().methods).map(([k, m]) => html`<button data-act="set-method" data-v="${k}" aria-pressed="${pr((s.defaultMethod || 'pourover') === k)}"><span>${m.label}</span></button>`)}</div></section>
       <details class="disc more" id="more-d" ${A.ui.settings.more ? raw('open') : ''}><summary><span class="lbl">MORE</span>${icon('down')}</summary>
       <section class="sec tight"><div class="lbl">BREW DEFAULTS</div>
@@ -592,7 +594,7 @@
     const y = window.scrollY, main = $('#main');
     B.ui.release(scope);
     const views = { '': brewView, shelf: shelfView, journal: journalView, insights: B.views.insights, learn: () => B.views.learn(parts.slice(1)), bean: () => beanView(parts[1]), settings: settingsView };
-    if (name !== '' && keepOn) { keepOn = false; dropLock(); }
+    if (name !== '' && keepOn) { keepOn = false; dropLock(); B.sound && B.sound.hold('keep', false); }
     topbar(name, parts.slice(1));
     main.dataset.screen = views[name] ? name || 'brew' : 'brew';
     set(main, (views[name] || brewView)());
@@ -619,7 +621,7 @@
     B.acts[el.dataset.act](el, e);
   });
   /* the open or closed state of the two collapsible groups survives a re-render */
-  document.addEventListener('toggle', e => { const d = e.target; if (d.id === 'off-d') A.ui.shelf.off = d.open; else if (d.id === 'more-d') A.ui.settings.more = d.open; }, true);
+  document.addEventListener('toggle', e => { const d = e.target; if (d.id === 'off-d') A.ui.shelf.off = d.open; else if (d.id === 'more-d') A.ui.settings.more = d.open; else if (d.id === 'lab-d') A.ui.settings.lab = d.open; }, true);
   document.addEventListener('detent', e => {
     if (e.detail.key === 'strength') { draft.ratio = RATIOS[e.detail.index]; brewOut(); }
   });

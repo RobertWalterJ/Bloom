@@ -99,7 +99,7 @@
   }
   async function push() {
     const entries = (await db.outboxAll()).filter(e => !(e.store === 'settings' && e.id !== 'main'));
-    if (!entries.length) return;
+    if (!entries.length) return 0;
     entries.sort((a, b) => (a.store === 'photos' ? 0 : 1) - (b.store === 'photos' ? 0 : 1) || a.updatedAt - b.updatedAt); /* photos first so records never point at missing images */
     let batch = [], done = [], size = 0;
     const flush = async () => {
@@ -116,6 +116,7 @@
       batch.push(ch); done.push(e); size += n;
     }
     await flush();
+    return entries.length;
   }
 
   /* ---------- pull ---------- */
@@ -152,10 +153,11 @@
 
   /* ---------- run ---------- */
   async function cycle() {
-    await push();
+    const pushed = await push();
     const touched = await pull();
     save({ lastSyncAt: Date.now(), lastError: null });
     fails = 0;
+    if (pushed && B.sound) B.sound.play('sync'); /* only when local changes went up */
     if (Object.keys(touched).length && B.app && B.app.afterSync) { try { await B.app.afterSync(touched); } catch (e) { /* ignore */ } }
   }
   function syncNow() {

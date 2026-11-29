@@ -7,6 +7,7 @@
   const clone = o => JSON.parse(JSON.stringify(o));
   const setPath = (o, path, v) => { const k = path.split('.'); const last = k.pop(); k.reduce((a, x) => (a[x] = a[x] || {}), o)[last] = v; };
   const num = v => (v === '' || v == null || isNaN(+v) ? null : +v);
+  const SND = () => B.sound || { play() {}, hold() {} };
   const mLabel = m => KB().methods[m].label;
 
   /* ---------- score: five tactile dots, half steps by tapping the left half ---------- */
@@ -25,7 +26,7 @@
     const bound = new Set(steps.filter(s => s.atS > 0 && s.atS < end).map(s => Math.round(s.atS / end * 60) % 60));
     const dots = Array.from({ length: 60 }, (_, i) => { const a = (i / 60) * 2 * Math.PI - Math.PI / 2, red = bound.has(i); return `<circle class="${red ? 'bd' : 'd'}" data-i="${i}" cx="${(150 + 138 * Math.cos(a)).toFixed(1)}" cy="${(150 + 138 * Math.sin(a)).toFixed(1)}" r="${red ? 5 : 3.2}"/>`; }).join('');
 
-    const s = sheet({ title: 'Brew timer', full: true, cls: 'timer-sheet dk', keep: () => started && !discard, onClose: () => { clearInterval(timer); releaseWake(); },
+    const s = sheet({ title: 'Brew timer', full: true, cls: 'timer-sheet dk', keep: () => started && !discard, onClose: () => { clearInterval(timer); releaseWake(); SND().hold('timer', false); },
       body: html`<div class="timer">
         <div class="lbl t-eye">${bean ? bean.name : 'House recipe'} · ${mLabel(plan.method)} · ${plan.doseG} G → ${plan.waterG} G</div>
         <div class="tring"><svg viewBox="0 0 300 300" aria-hidden="true">${raw(dots)}</svg>
@@ -43,7 +44,7 @@
       set($('#t-btns', s.el), !started ? html`<span class="tside"></span><button class="lapbtn" data-a="start" aria-label="Start the timer"><span>START</span></button><span class="tside"></span>`
         : html`<button class="tside tctl" data-a="pause" aria-label="${running ? 'Pause' : 'Resume'}">${icon(running ? 'pause' : 'play')}<span class="lbl">${running ? 'Pause' : 'Resume'}</span></button>
           <button class="lapbtn" data-a="lap" ${done ? raw('disabled') : ''} aria-label="${done ? 'All laps recorded' : 'Lap: ' + miles[laps.length].lap}"><span>${done ? 'DONE' : 'LAP'}</span></button>
-          <button class="tside tctl ${done ? 'hot' : ''}" data-a="finish" aria-label="Finish">${icon('stop')}<span class="lbl">Finish</span></button>`);
+          <button class="tside tctl ${done ? 'hot' : ''}" data-a="finish" data-quiet aria-label="Finish">${icon('stop')}<span class="lbl">Finish</span></button>`);
     }
     function paint() {
       const e = elapsed(), i = stepIdx(e), st = steps[i], nx = steps[i + 1];
@@ -54,10 +55,10 @@
       $('#t-now', s.el).textContent = st.label;
       set($('#t-goal', s.el), st.toG != null && st.toG > prev(i) ? html`Pour to <span class="doto red">${st.toG}</span> g` : html`${st.note}`);
       $('#t-next', s.el).textContent = nx ? 'Next: ' + nx.label.toLowerCase() + ' at ' + C().fmtTime(nx.atS) + (nx.toG && nx.toG > st.toG ? ' to ' + nx.toG + ' g' : '') : 'Aim to finish by ' + C().fmtTime(tgt[1]);
-      if (i !== last) { if (last >= 0) haptic(30); last = i; }
+      if (i !== last) { if (last >= 0) { haptic(30); SND().play('chime'); } last = i; }
     }
     function finish() {
-      const e = Math.round(elapsed()); running = false; started = false; clearInterval(timer);
+      const e = Math.round(elapsed()); running = false; started = false; clearInterval(timer); SND().hold('timer', false); SND().play('finish');
       const find = l => (laps.find(x => x.label === l) || {}).atS;
       const timing = { bloomWaterG: plan.method === 'pourover' ? Math.round(plan.doseG * 2) : 0, bloomS: plan.method === 'pourover' ? (find('Bloom ended') || 0) : 0, laps,
         totalS: laps.length ? laps[laps.length - 1].atS : e, steepS: plan.method === 'frenchpress' ? (find('Plunged') || e) : 0 };
@@ -68,8 +69,8 @@
     s.el.addEventListener('click', ev => {
       const b = ev.target.closest('[data-a]'); if (!b) return;
       const a = b.dataset.a;
-      if (a === 'start') { started = running = true; t0 = clock(); base = 0; wakeOn(); timer = setInterval(paint, 200); buttons(); paint(); haptic(40); }
-      else if (a === 'pause') { if (running) { base = elapsed(); running = false; releaseWake(); } else { t0 = clock(); running = true; wakeOn(); } buttons(); }
+      if (a === 'start') { started = running = true; t0 = clock(); base = 0; wakeOn(); SND().hold('timer', true); if (plan.method === 'pourover') SND().play('bloom'); timer = setInterval(paint, 200); buttons(); paint(); haptic(40); }
+      else if (a === 'pause') { if (running) { base = elapsed(); running = false; releaseWake(); SND().hold('timer', false); } else { t0 = clock(); running = true; wakeOn(); SND().hold('timer', true); } buttons(); }
       else if (a === 'lap') { laps.push({ label: miles[laps.length].lap, atS: Math.round(elapsed()) }); haptic(30); buttons(); }
       else if (a === 'finish') finish();
       else if (a === 'manual') { discard = true; s.close(); setTimeout(() => A().rate(plan.draft, true), 220); }
@@ -195,7 +196,7 @@
       s.body.scrollTop = 0;
       s.renderFooter(html`<button class="btn" data-a="edit">Edit cup</button><button class="btn primary" data-close>Done</button>`);
     }
-    const footer = () => html`${isNew ? '' : html`<button class="btn danger" data-a="del">${icon('trash')} Delete</button>`}<button class="btn primary" data-a="save">Save and diagnose</button>`;
+    const footer = () => html`${isNew ? '' : html`<button class="btn danger" data-a="del" data-quiet>${icon('trash')} Delete</button>`}<button class="btn primary" data-a="save" data-quiet>Save and diagnose</button>`;
 
     const s = sheet({ title: isNew ? 'Rate this cup' : 'Edit cup', full: true, body: html``, footer: html``, onClose: () => A().refresh() });
     const draw = () => { s.render(form()); pickerSel(); pickerRes(); };
@@ -203,7 +204,7 @@
 
     s.el.addEventListener('click', async e => {
       const t = e.target.closest('button'); if (!t) return;
-      if (t.dataset.star) { const r = t.getBoundingClientRect(), i = +t.dataset.star; d.rating = e.clientX - r.left < r.width / 2 ? i - 0.5 : i; haptic(6); paintScore(); }
+      if (t.dataset.star) { const r = t.getBoundingClientRect(), i = +t.dataset.star; d.rating = e.clientX - r.left < r.width / 2 ? i - 0.5 : i; haptic(6); paintScore(); SND().play('score', d.rating); }
       else if (t.dataset.bm) { const [n, v] = t.dataset.bm.split('|'); d.bagMatch[n] = d.bagMatch[n] === v ? null : v; set($('#r-bm', s.el), bmRows()); }
       else if (t.dataset.tn) { const n = t.dataset.tn; d.tasted = d.tasted.includes(n) ? d.tasted.filter(x => x !== n) : [...d.tasted, n]; pickerSel(); pickerRes(); }
       else if (t.dataset.fam) { ui.fam = ui.fam === t.dataset.fam ? null : t.dataset.fam; pickerRes(); }
@@ -213,7 +214,7 @@
       else if (t.dataset.is) { const id = t.dataset.is; d.issues = d.issues.includes(id) ? d.issues.filter(x => x !== id) : [...d.issues, id]; t.setAttribute('aria-pressed', d.issues.includes(id)); }
       else if (t.dataset.a === 'save') {
         if (!d.rating) { toast('Give the cup a score first.'); return; }
-        sync(); await A().saveBrew(d); isNew = false; showDx();
+        sync(); await A().saveBrew(d); SND().play('cup'); isNew = false; showDx();
       } else if (t.dataset.a === 'edit') { s.renderFooter(footer()); draw(); }
       else if (t.dataset.a === 'del') { await A().deleteBrewUndo(d.id); s.close(); }
     });
@@ -258,7 +259,7 @@
       ${notes.length ? html`<section class="qsec"><div class="lbl">THE BAG’S NOTES</div><div id="q-bm">${bmRows()}</div></section>` : ''}
       <section class="qsec"><div class="lbl">ANYTHING OFF?</div><div class="chips" id="q-is">${issueChips()}</div></section>
       <section class="qsec"><label class="field"><span>One line</span><input type="text" id="q-note" maxlength="140" autocomplete="off" placeholder="Anything worth remembering" value="${d.comment}"></label></section>`;
-    const foot = html`<button class="btn primary block" data-a="save">Save</button><div class="qrow"><button class="tbtn" data-a="more">More detail</button><button class="tbtn" data-a="idk">I don’t remember</button>${fresh ? '' : html`<button class="tbtn danger" data-a="discard">Discard</button>`}</div>`;
+    const foot = html`<button class="btn primary block" data-a="save" data-quiet>Save</button><div class="qrow"><button class="tbtn" data-a="more">More detail</button><button class="tbtn" data-a="idk">I don’t remember</button>${fresh ? '' : html`<button class="tbtn danger" data-a="discard" data-quiet>Discard</button>`}</div>`;
     const s = sheet({ title: 'How was the ' + bean.name + '?', cls: 'quick', body: form(), footer: foot, onClose: () => { if (!handled && !fresh && brew.pending) A().dismissPending(brew.id); A().refresh(); } });
     const paintScore = () => { $('#r-score', s.el).outerHTML = scoreHtml(d.rating).s; };
     const tidy = () => { d.bagMatch = Object.fromEntries(Object.entries(d.bagMatch).filter(([n, v]) => v && notes.includes(n))); d.updatedAt = Date.now(); if (!d.at) d.at = Date.now(); };
@@ -266,14 +267,14 @@
     const done = fn => { handled = true; s.close(); setTimeout(fn, 240); };
     s.el.addEventListener('click', async e => {
       const t = e.target.closest('button'); if (!t) return;
-      if (t.dataset.star) { const r = t.getBoundingClientRect(), i = +t.dataset.star; d.rating = e.clientX - r.left < r.width / 2 ? i - 0.5 : i; haptic(6); paintScore(); }
+      if (t.dataset.star) { const r = t.getBoundingClientRect(), i = +t.dataset.star; d.rating = e.clientX - r.left < r.width / 2 ? i - 0.5 : i; haptic(6); paintScore(); SND().play('score', d.rating); }
       else if (t.dataset.bm) { const [n, v] = t.dataset.bm.split('|'); d.bagMatch[n] = d.bagMatch[n] === v ? null : v; set($('#q-bm', s.el), bmRows()); }
       else if (t.dataset.is) { const id = t.dataset.is; d.issues = d.issues.includes(id) ? d.issues.filter(x => x !== id) : [...d.issues, id]; t.setAttribute('aria-pressed', d.issues.includes(id)); }
       else if (t.dataset.more) { more = !more; set($('#q-is', s.el), issueChips()); }
       else if (t.dataset.tt) { const v = +t.dataset.tt; setTotal(v); $('#q-total', s.el).value = C().fmtTime(v); haptic(6); }
       else if (t.dataset.a === 'save') {
         if (!d.rating) { toast('Give the cup a score first.'); return; }
-        tidy(); d.pending = false; await A().saveBrew(d); done(() => openRate(d, false, { dx: true }));
+        tidy(); d.pending = false; await A().saveBrew(d); SND().play('cup'); done(() => openRate(d, false, { dx: true }));
       } else if (t.dataset.a === 'idk') {
         tidy(); d.pending = false; d.rating = null; await A().saveBrew(d); done(() => toast('Logged without a rating.'));
       } else if (t.dataset.a === 'more') { tidy(); done(() => openRate(d, true)); }

@@ -510,3 +510,5 @@ ul.tight { margin: 0 0 12px; padding-left: 1.1em; } ul.tight li { margin: 4px 0;
 .tl { text-decoration: underline; text-underline-offset: 3px; font-weight: 700; }
 .unl { margin-top: 32px; }
 #origin-block > .btn { margin-bottom: 18px; }
+/* sound section in Settings */
+.sndnote { margin: 10px 0 0; } .sndlab { margin-top: 20px; } .sndlab .setrow .lbl { margin-left: 6px; font-size: 10px; }

@@ -88,7 +88,7 @@
     const el = document.createElement('div'); el.className = 'toast act';
     set(el, html`<span>${msg}</span><button type="button" class="undo">Undo</button>`);
     let t; const kill = () => { clearTimeout(t); el.remove(); };
-    $('.undo', el).addEventListener('click', async () => { kill(); haptic(6); await onUndo(); });
+    $('.undo', el).addEventListener('click', async () => { kill(); haptic(6); if (B.sound) B.sound.play('undo'); await onUndo(); });
     while (box.children.length >= 2) box.firstChild.remove(); /* at most two at once */
     box.appendChild(el); t = setTimeout(kill, ms);
     return { dismiss: kill };

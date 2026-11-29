@@ -379,3 +379,11 @@ ul.tight { margin: 0 0 12px; padding-left: 1.1em; } ul.tight li { margin: 4px 0;
 .qrbox { background: #EEE6D2; color: #1C1A15; /* fixed print tones in both themes, so every scanner reads it */ border: 2px solid #1C1A15; border-radius: var(--r); box-shadow: 2px 2px 0 var(--edge); padding: 8px; margin: 20px auto 16px; width: min(100%, 300px); }
 .qr { display: block; width: 100%; height: auto; image-rendering: pixelated; }
 .qrwarn { text-align: center; line-height: 1.5; margin: 0 0 8px; color: var(--ink); }
+
+/* times from your scale */
+.times .tag { color: var(--ink); border: 1px solid var(--ink); padding: 0 5px; margin-left: 6px; }
+.trow { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 52px; } .trow.bl { margin-top: 20px; } .tlab { font: 500 16px var(--display); }
+.tinput { width: 136px; min-height: 56px; text-align: center; font: 700 30px var(--mono); letter-spacing: .02em; padding: 4px 8px; } .tinput.sm { width: 104px; min-height: 48px; font-size: 20px; }
+.custom { width: 88px; min-height: 36px; padding: 0 8px; font-size: 14px; box-shadow: 2px 2px 0 var(--edge); }
+#t-laps { margin-top: 12px; }
+.wl { margin: -6px 0 8px; border-top: 0; }

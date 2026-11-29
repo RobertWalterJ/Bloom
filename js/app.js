@@ -184,6 +184,13 @@
     return raw(`<svg class="chart tl" viewBox="0 0 ${W} 74" role="img" aria-label="${U.esc(desc)}">${g}</svg>`);
   }
 
+  const scaleFirst = () => state.settings.timeOnScale !== false;
+  /* recipe card helpers: steps stay open by default; Keep screen on holds a Wake Lock only while Brew is showing */
+  let stepsOpen = true, keepOn = false, lock = null;
+  const wakeOk = () => { try { return !!(navigator.wakeLock && navigator.wakeLock.request); } catch (e) { return false; } };
+  async function holdLock() { if (!keepOn || !wakeOk() || lock) return; try { lock = await navigator.wakeLock.request('screen'); lock.addEventListener('release', () => { lock = null; }); } catch (e) { lock = null; } }
+  function dropLock() { try { lock && lock.release(); } catch (e) { /* ignore */ } lock = null; }
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { if (keepOn && current.name === '') holdLock(); } else dropLock(); });
   function brewView() {
     const m = KB().methods[draft.method];
     if (!m.brewers.includes(draft.brewer)) draft.brewer = m.brewers[0];
@@ -204,8 +211,8 @@
           ${U.detent({ key: 'strength', n: 7, index: 3, aria: 'Strength, lighter to stronger' })}
           <button class="tbtn" data-act="ratio-reset" id="ratio-reset" hidden>Reset strength</button></div></section>
       <section class="sec"><div class="lbl">03 / GRIND</div><div id="b-grind"></div></section>
-      <section class="sec"><div class="lbl">04 / RECIPE</div><div id="b-recipe"></div></section>
-      <div class="actionbar"><button class="btn primary block" data-act="start">${icon('play')} Start brew</button><button class="tbtn" data-act="log">Log without timer</button></div>`;
+      <section class="sec"><div class="lbl">04 / RECIPE</div>${wakeOk() ? html`<div class="setrow wl"><span id="wl-l"><b>Keep screen on</b><span class="small muted">Holds the screen awake while you brew.</span></span><button class="switch" role="switch" id="b-wl" aria-checked="${pr(keepOn)}" aria-labelledby="wl-l" data-act="keep-on"><i></i></button></div>` : ''}<div id="b-recipe"></div></section>
+      <div class="actionbar">${scaleFirst() ? html`<button class="btn primary block" data-act="log">Log this brew</button><button class="tbtn" data-act="start">Use the in-app timer</button>` : html`<button class="btn primary block" data-act="start">${icon('play')} Start brew</button><button class="tbtn" data-act="log">Log without timer</button>`}</div>`;
   }
   function brewOut() {
     const p = plan(), g = p.grind;
@@ -222,7 +229,7 @@
     $('#ratio-reset').hidden = draft.ratio == null;
     const grindText = p.bean && p.bean.shopGrind ? 'Ground at the café: ' + C().shopText(p.bean.shopGrind).replace(/^for /, 'for ') + '.' : g.reason;
     set($('#b-grind'), html`<p class="grind">${grindText}</p>${g.ask ? html`<p class="grind next">${g.ask}</p>` : ''}${g.source !== 'shop' && g.clicks != null ? html`<p class="grind next">${g.clicks} ${g.grinder.unit === 'clicks' ? 'clicks' : 'on the dial'} at home.</p>` : ''}`);
-    set($('#b-recipe'), html`${timeline(p)}<details class="steps"><summary>Show steps</summary><ol>${p.steps.map(st => html`<li><time>${C().fmtTime(st.atS)}</time><span><b>${st.label}</b><br><span class="note-line">${st.note}</span></span><span class="w data">${st.toG ? st.toG + ' g' : ''}</span></li>`)}</ol>${KB().methods[p.method].tips ? html`<p class="note-line">${KB().methods[p.method].tips[0]}</p>` : ''}</details>`);
+    set($('#b-recipe'), html`${timeline(p)}<details class="steps" ${stepsOpen ? raw('open') : ''}><summary>${stepsOpen ? 'Hide steps' : 'Show steps'}</summary><ol>${p.steps.map(st => html`<li><time>${C().fmtTime(st.atS)}</time><span><b>${st.label}</b><br><span class="note-line">${st.note}</span></span><span class="w data">${st.toG ? st.toG + ' g' : ''}</span></li>`)}</ol>${KB().methods[p.method].tips ? html`<p class="note-line">${KB().methods[p.method].tips[0]}</p>` : ''}</details>`);
     const m = $('#b-mode'); if (m) m.innerHTML = 'ML &middot; ' + (p.mode === 'cup' ? 'IN CUP' : 'WATER');
     saveDraft();
   }
@@ -245,6 +252,8 @@
   }
   Object.assign(B.acts, {
     'bag-picker': openPicker,
+    'keep-on': el => { keepOn = !keepOn; el.setAttribute('aria-checked', String(keepOn)); if (keepOn) holdLock(); else dropLock(); haptic(6); },
+    'set-scale': el => { db.settings.set({ timeOnScale: el.dataset.v === 'true' }); state.settings = db.settings.get(); A.rerender(); },
     orig: el => { const on = el.getAttribute('aria-pressed') !== 'true'; el.setAttribute('aria-pressed', String(on)); $('#gallery').classList.toggle('orig', on); },
     method: el => { draft.method = el.dataset.v; draft.brewer = ''; draft.ratio = null; A.rerender(); },
     'vol-set': el => setVol(+el.dataset.v),
@@ -342,6 +351,7 @@
     return html`<h1 class="title">Settings</h1>
       <section class="sec"><div class="lbl">APPEARANCE</div><div class="seg three" role="group" aria-label="Theme">${[['auto', 'Auto'], ['light', 'Light'], ['dark', 'Dark']].map(([k, l]) => html`<button data-act="theme" data-v="${k}" aria-pressed="${pr(theme === k)}"><span>${l}</span></button>`)}</div></section>
       <section class="sec"><div class="lbl">BREW DEFAULTS</div>
+        <div class="setrow"><span id="sc-l"><b>I time brews on my scale</b><span class="small muted">On: Log this brew is the main button and the in-app timer is the fallback.</span></span><button class="switch" role="switch" aria-checked="${pr(s.timeOnScale !== false)}" aria-labelledby="sc-l" data-act="set-scale" data-v="${s.timeOnScale !== false ? 'false' : 'true'}"><i></i></button></div>
         <div class="setrow"><span id="sw-l"><b>Volume is the coffee in the cup</b><span class="small muted">Off means the volume is the water you pour.</span></span><button class="switch" role="switch" aria-checked="${pr(s.volumeMode === 'cup')}" aria-labelledby="sw-l" data-act="set-mode" data-v="${s.volumeMode === 'cup' ? 'water' : 'cup'}"><i></i></button></div>
         ${Object.entries(KB().methods).map(([k, m]) => html`<div class="setrow two"><span class="lbl">${m.label}</span><label class="mini"><span class="lbl">Ratio 1:</span><input type="number" step="0.1" inputmode="decimal" data-set="methods.${k}.ratio" placeholder="${C().n(m.ratio, 16.7)}" value="${s.methods[k].ratio == null ? '' : s.methods[k].ratio}"></label><label class="mini"><span class="lbl">Temp °C</span><input type="number" inputmode="numeric" data-set="methods.${k}.tempC" placeholder="${C().n(m.tempC, 94)}" value="${s.methods[k].tempC == null ? '' : s.methods[k].tempC}"></label></div>`)}
         <p class="small muted">Roast level adjusts these for each bag.</p></section>
@@ -412,6 +422,7 @@
     const y = window.scrollY, main = $('#main');
     B.ui.release(scope);
     const views = { '': brewView, shelf: shelfView, journal: journalView, insights: B.views.insights, learn: () => B.views.learn(parts.slice(1)), bean: () => beanView(parts[1]), settings: settingsView };
+    if (name !== '' && keepOn) { keepOn = false; dropLock(); }
     topbar(name, parts.slice(1));
     main.dataset.screen = views[name] ? name || 'brew' : 'brew';
     set(main, (views[name] || brewView)());
@@ -436,6 +447,7 @@
     if (el.closest('.sheet')) return; // sheets handle their own buttons
     B.acts[el.dataset.act](el, e);
   });
+  document.addEventListener('toggle', e => { if (e.target.matches && e.target.matches('.steps')) { stepsOpen = e.target.open; const sm = e.target.querySelector('summary'); if (sm) sm.textContent = stepsOpen ? 'Hide steps' : 'Show steps'; } }, true);
   document.addEventListener('detent', e => {
     if (e.detail.key === 'strength') { draft.ratio = RATIOS[e.detail.index]; brewOut(); }
   });

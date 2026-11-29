@@ -127,7 +127,7 @@
 
   /* settings */
   const DEFAULTS = {
-    volumeMode: 'water', defaultGrinder: 'Café grinder', units: 'C',
+    volumeMode: 'water', timeOnScale: true, defaultGrinder: 'Café grinder', units: 'C',
     roasters: [{ name: 'The Hub', city: 'Hamilton ON' }, { name: 'Detour Coffee', city: 'Dundas ON' }, { name: 'Hale Coffee', city: 'Toronto ON' }, { name: 'Ethica Coffee', city: 'Toronto ON' }],
     grinders: [
       { name: 'Café grinder', min: 1, max: 10, unit: 'setting' },

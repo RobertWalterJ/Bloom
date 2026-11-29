@@ -99,11 +99,27 @@
     return html`<div class="inv xframe"><svg class="xmap" viewBox="0 0 ${S} ${S}" role="img" aria-label="Extraction map. Your cup sits ${where}.">${raw(g)}</svg></div>`;
   }
 
+  /* ---------- times: typing digits auto-formats to m:ss (315 -> 3:15, 45 -> 0:45) ---------- */
+  const digitsToTime = v => { const d = String(v || '').replace(/\D/g, '').replace(/^0+/, '').slice(0, 4); if (!d) return ''; return d.length <= 2 ? '0:' + d.padStart(2, '0') : d.slice(0, -2) + ':' + d.slice(-2); };
+  const timeToS = t => { const m = /^(\d+):(\d{2})$/.exec(t || ''); return m ? +m[1] * 60 + +m[2] : null; };
+  const POUR_TOTALS = [165, 180, 195, 210, 225];
+  function totalChips(method) {
+    if (method === 'pourover') return POUR_TOTALS;
+    const [lo, hi] = C().targetTotal(method), mid = (lo + hi) / 2, step = Math.max(15, Math.round((hi - lo) / 4 / 15) * 15);
+    return [-2, -1, 0, 1, 2].map(k => Math.round((mid + k * step) / 15) * 15);
+  }
+  const SKIP_LAPS = ['Bloom ended', 'Drawdown done', 'Plunged', 'Poured', 'Pressed'];
+
   /* ---------- rating sheet ---------- */
   function openRate(brew, isNew) {
     const S = A().state, bean = S.beans.find(b => b.id === brew.beanId) || { name: 'House recipe', bagNotes: [] };
     const d = clone(brew); d.attrs = d.attrs || {}; d.tasted = d.tasted || []; d.bagMatch = d.bagMatch || {}; d.issues = d.issues || []; d.timing = d.timing || {}; d.grind = d.grind || {};
     const ui = { fam: null, q: '' }, fp = d.method === 'frenchpress';
+    d.timing.laps = d.timing.laps || [];
+    const totalNow = () => (fp ? d.timing.steepS || d.timing.totalS : d.timing.totalS) || 0;
+    const lapList = C().recipe(d.method, d.doseG || 15, d.waterG || 250).filter(s => s.lap && !SKIP_LAPS.includes(s.lap));
+    const lapNow = l => (d.timing.laps.find(x => x.label === l.lap) || {}).atS || 0;
+    const fromTimer = d.timing.laps.length > 0;
     const fams = []; KB().flavours.forEach(f => { let e = fams.find(x => x.family === f.family); if (!e) fams.push(e = { family: f.family, subs: [] }); e.subs.push(f); });
     const allNotes = [...new Set([...KB().flavours.flatMap(f => f.notes), ...Object.keys(KB().noteAliases || {})])];
     const attrNames = [['acidity', 'Acidity'], ['sweetness', 'Sweetness'], ['body', 'Body'], ['bitterness', 'Bitterness'], ['clarity', 'Clarity'], ['finish', 'Finish']];
@@ -114,6 +130,13 @@
 
     const form = () => html`
       <p class="lbl rhead">${bean.name} · ${mLabel(d.method)} · ${d.doseG} G → ${d.waterG} G</p>
+      <section class="rsec times" id="r-times"><div class="lbl">TIMES FROM YOUR SCALE${fromTimer ? html` <span class="tag">FROM THE TIMER</span>` : ''}</div>
+        <div class="trow"><label class="tlab" for="t-total">${fp ? 'Steep finished' : d.method === 'aeropress' ? 'Press done' : 'Drawdown finished'}</label>
+          <input id="t-total" class="tinput" type="text" inputmode="numeric" autocomplete="off" placeholder="0:00" data-time="1" aria-label="${fp ? 'Steep time' : 'Total time'} in minutes and seconds" value="${totalNow() ? C().fmtTime(totalNow()) : ''}"></div>
+        <div class="chips" id="t-chips" role="group" aria-label="Quick total times">${totalChips(d.method).map(v => html`<button type="button" class="chip" data-tt="${v}" aria-pressed="${String(totalNow() === v)}">${C().fmtTime(v)}</button>`)}</div>
+        ${d.method === 'pourover' ? html`<div class="trow bl"><span class="tlab">Bloom length</span><span class="data" id="t-bloom-v">${d.timing.bloomS ? d.timing.bloomS + ' s' : ''}</span></div>
+          <div class="chips" id="b-chips" role="group" aria-label="Bloom length">${[30, 40, 45, 60].map(v => html`<button type="button" class="chip" data-bs="${v}" aria-pressed="${String(+d.timing.bloomS === v)}">${v} s</button>`)}<input class="custom" type="number" inputmode="numeric" placeholder="Other" aria-label="Custom bloom seconds" data-f="timing.bloomS" value="${d.timing.bloomS && ![30, 40, 45, 60].includes(+d.timing.bloomS) ? d.timing.bloomS : ''}"></div>` : ''}
+        ${lapList.length ? html`<details class="disc" id="t-laps" ${lapList.some(l => lapNow(l)) ? raw('open') : ''}><summary><span class="lbl">ADD POUR TIMES</span>${icon('down')}</summary>${lapList.map((l, i) => html`<div class="trow"><label class="tlab" for="t-lap${i}">${l.lap.replace(/ done$/, '')} finished</label><input id="t-lap${i}" class="tinput sm" type="text" inputmode="numeric" autocomplete="off" placeholder="0:00" data-lap="${l.lap}" value="${lapNow(l) ? C().fmtTime(lapNow(l)) : ''}"></div>`)}</details>` : ''}</section>
       <section class="rsec"><div class="lbl">HOW WAS THE CUP?</div>${scoreHtml(d.rating)}</section>
       ${bean.bagNotes && bean.bagNotes.length ? html`<section class="rsec"><div class="lbl">BAG NOTES</div><div id="r-bm">${bmRows()}</div></section>` : ''}
       <section class="rsec"><div class="lbl">WHAT YOU TASTED</div><div id="np-sel" class="chips"></div>
@@ -125,8 +148,6 @@
         <div class="grid3"><label class="field"><span>Coffee g</span><input type="number" inputmode="decimal" step="0.1" data-f="doseG" value="${d.doseG}"></label>
           <label class="field"><span>Water g</span><input type="number" inputmode="decimal" data-f="waterG" value="${d.waterG}"></label>
           <label class="field"><span>Temp °C</span><input type="number" inputmode="numeric" data-f="tempC" value="${d.tempC || ''}"></label></div>
-        <div class="grid2">${d.method === 'pourover' ? html`<label class="field"><span>Bloom seconds</span><input type="number" inputmode="numeric" data-f="timing.bloomS" value="${d.timing.bloomS || ''}"></label>` : ''}
-          <label class="field"><span>${fp ? 'Steep time' : 'Total time'} (m:ss)</span><input type="text" inputmode="numeric" data-time="1" placeholder="3:05" value="${(fp ? d.timing.steepS || d.timing.totalS : d.timing.totalS) ? C().fmtTime(fp ? d.timing.steepS || d.timing.totalS : d.timing.totalS) : ''}"></label></div>
         ${bean.shopGrind ? html`<p class="note-line">Ground at the café, as noted on the bag. Change it only if this cup was different.</p>` : ''}
         <div class="grid2"><label class="field"><span>Grinder</span><select data-f="grind.grinder"><option value="" ${d.grind.grinder ? '' : raw('selected')}>Not sure</option>${grinders.map(g => html`<option ${g.name === d.grind.grinder ? raw('selected') : ''}>${g.name}</option>`)}</select></label>
           <label class="field"><span>Setting</span><input type="number" inputmode="decimal" data-f="grind.setting" value="${d.grind.setting == null ? '' : d.grind.setting}"></label></div>
@@ -154,6 +175,7 @@
       const ng = C().normGrind(g, grinders); g.index = ng.index != null ? ng.index : g.index != null ? g.index : null;
       g.source = !g.grinder || C().isCafe(C().grinderByName(g.grinder, grinders)) ? 'shop' : 'home';
       d.bagMatch = Object.fromEntries(Object.entries(d.bagMatch).filter(([n, v]) => v && (bean.bagNotes || []).includes(n)));
+      d.timing.bloomS = d.method === 'pourover' ? num(d.timing.bloomS) || 0 : 0;
       d.updatedAt = Date.now();
       if (!d.at) d.at = Date.now();
     }
@@ -186,6 +208,8 @@
       else if (t.dataset.tn) { const n = t.dataset.tn; d.tasted = d.tasted.includes(n) ? d.tasted.filter(x => x !== n) : [...d.tasted, n]; pickerSel(); pickerRes(); }
       else if (t.dataset.fam) { ui.fam = ui.fam === t.dataset.fam ? null : t.dataset.fam; pickerRes(); }
       else if (t.dataset.custom) { const n = I().canon(ui.q); if (!d.tasted.includes(n)) d.tasted.push(n); ui.q = ''; $('#nq', s.el).value = ''; pickerSel(); pickerRes(); }
+      else if (t.dataset.tt) { const v = +t.dataset.tt; setTotal(v); $('#t-total', s.el).value = C().fmtTime(v); haptic(6); }
+      else if (t.dataset.bs) { d.timing.bloomS = +t.dataset.bs; const c = $('#b-chips .custom', s.el); if (c) c.value = ''; bloomChips(); haptic(6); }
       else if (t.dataset.is) { const id = t.dataset.is; d.issues = d.issues.includes(id) ? d.issues.filter(x => x !== id) : [...d.issues, id]; t.setAttribute('aria-pressed', d.issues.includes(id)); }
       else if (t.dataset.a === 'save') {
         if (!d.rating) { toast('Give the cup a score first.'); return; }
@@ -197,12 +221,19 @@
       const st = e.target.closest('.cups'); if (!st || !/Arrow/.test(e.key)) return; e.preventDefault();
       d.rating = Math.min(5, Math.max(0.5, (d.rating || 0) + (/Right|Up/.test(e.key) ? 0.5 : -0.5))); paintScore(); $('.cups', s.el).focus();
     });
+    function setTotal(v) { d.timing.totalS = v; if (fp) d.timing.steepS = v; $$('#t-chips [data-tt]', s.el).forEach(b => b.setAttribute('aria-pressed', String(+b.dataset.tt === v))); }
+    function bloomChips() { const v = +d.timing.bloomS || 0; $$('#b-chips [data-bs]', s.el).forEach(b => b.setAttribute('aria-pressed', String(+b.dataset.bs === v))); const o = $('#t-bloom-v', s.el); if (o) o.textContent = v ? v + ' s' : ''; }
     s.el.addEventListener('detent', e => { const k = e.detail.key.replace('at-', ''); d.attrs[k] = e.detail.index + 1; const o = $('#ao-' + k, s.el); if (o) o.textContent = d.attrs[k]; });
     s.el.addEventListener('input', e => {
       const t = e.target;
       if (t.id === 'nq') { ui.q = t.value; pickerRes(); }
-      else if (t.dataset.f) setPath(d, t.dataset.f, t.type === 'number' ? (t.value === '' ? null : +t.value) : t.value);
-      else if (t.dataset.time) { const v = C().parseTime(t.value); if (fp) d.timing.steepS = v || 0; d.timing.totalS = v || 0; }
+      else if (t.dataset.f) { setPath(d, t.dataset.f, t.type === 'number' ? (t.value === '' ? null : +t.value) : t.value); if (t.dataset.f === 'timing.bloomS') bloomChips(); }
+      else if (t.dataset.time) { t.value = digitsToTime(t.value); const v = timeToS(t.value) || 0; setTotal(v); }
+      else if (t.dataset.lap) {
+        t.value = digitsToTime(t.value); const v = timeToS(t.value) || 0, l = d.timing.laps.filter(x => x.label !== t.dataset.lap);
+        if (v) l.push({ label: t.dataset.lap, atS: v });
+        d.timing.laps = l.sort((x, y) => x.atS - y.atS);
+      } else if (t.dataset.f === 'timing.bloomS') { bloomChips(); }
     });
   }
 

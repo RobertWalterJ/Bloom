@@ -195,7 +195,7 @@
       s.body.scrollTop = 0;
       s.renderFooter(html`<button class="btn" data-a="edit">Edit cup</button><button class="btn primary" data-close>Done</button>`);
     }
-    const footer = () => html`${isNew ? '' : html`<button class="btn danger" data-a="del" aria-label="Delete brew">${icon('trash')}</button>`}<button class="btn primary" data-a="save">Save and diagnose</button>`;
+    const footer = () => html`${isNew ? '' : html`<button class="btn danger" data-a="del">${icon('trash')} Delete</button>`}<button class="btn primary" data-a="save">Save and diagnose</button>`;
 
     const s = sheet({ title: isNew ? 'Rate this cup' : 'Edit cup', full: true, body: html``, footer: html``, onClose: () => A().refresh() });
     const draw = () => { s.render(form()); pickerSel(); pickerRes(); };
@@ -215,7 +215,7 @@
         if (!d.rating) { toast('Give the cup a score first.'); return; }
         sync(); await A().saveBrew(d); isNew = false; showDx();
       } else if (t.dataset.a === 'edit') { s.renderFooter(footer()); draw(); }
-      else if (t.dataset.a === 'del') { if (await B.ui.confirm({ title: 'Delete this cup?', text: 'It will be removed from your journal and insights.', ok: 'Delete' })) { await A().deleteBrew(d.id); s.close(); } }
+      else if (t.dataset.a === 'del') { await A().deleteBrewUndo(d.id); s.close(); }
     });
     s.el.addEventListener('keydown', e => {
       const st = e.target.closest('.cups'); if (!st || !/Arrow/.test(e.key)) return; e.preventDefault();

@@ -12,7 +12,9 @@
   const A = (B.app = { state, ui: { insights: { board: 'origins', method: '', grinder: '', open: '' }, shelf: { q: '' }, journal: { method: '', bean: '' } } });
   B.acts = B.acts || {};
   const beanOf = id => state.beans.find(b => b.id === id);
-  const active = () => state.beans.filter(b => b.status !== 'finished');
+  const off = b => b.status === 'finished' || b.status === 'tossed';
+  const active = () => state.beans.filter(b => !off(b));
+  const offAt = b => b.endedAt || 0;
   const WORDS = ['Zero', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine', 'Ten', 'Eleven', 'Twelve', 'Thirteen', 'Fourteen', 'Fifteen', 'Sixteen', 'Seventeen', 'Eighteen', 'Nineteen', 'Twenty'];
 
   /* ---------- data ---------- */
@@ -32,6 +34,38 @@
     db.persist();
   };
   A.deleteBean = async id => { await db.deleteBean(id); state.beans = state.beans.filter(b => b.id !== id); state.brews = state.brews.filter(b => b.beanId !== id); };
+  /* Removals return a snapshot so the Undo toast can put everything back (through db, so sync sees a fresh write). */
+  A.removeBrew = async id => { const snap = structuredClone(state.brews.find(b => b.id === id)); await A.deleteBrew(id); return snap; };
+  A.restoreBrew = snap => A.saveBrew(snap);
+  A.removeBean = async (id, keepCups) => {
+    const bean = beanOf(id), brews = state.brews.filter(b => b.beanId === id), photos = await db.byIndex('photos', 'beanId', id);
+    const snap = { bean: structuredClone(bean), brews: structuredClone(brews), photos };
+    if (!keepCups) { await A.deleteBean(id); return snap; }
+    for (const b of brews) { b.beanName = bean.name; b.beanRoaster = bean.roaster || ''; await db.put('brews', b); }
+    for (const p of photos) await db.del('photos', p.id);
+    await db.del('beans', id); state.beans = state.beans.filter(b => b.id !== id);
+    return snap;
+  };
+  A.restoreBean = async snap => {
+    for (const p of snap.photos) await db.put('photos', p);
+    await db.put('beans', snap.bean);
+    state.beans = state.beans.filter(b => b.id !== snap.bean.id); state.beans.push(snap.bean);
+    for (const b of snap.brews) { await db.put('brews', b); state.brews = state.brews.filter(x => x.id !== b.id); state.brews.push(b); }
+    db.persist();
+  };
+  /* status: 'active' | 'finished' | 'tossed'. Returns what it replaced, for Undo. */
+  A.setStatus = async (id, status, note) => {
+    const b = beanOf(id), prev = { status: b.status, endedAt: b.endedAt, endNote: b.endNote };
+    b.status = status;
+    if (status === 'active') { delete b.endedAt; delete b.endNote; } else { b.endedAt = Date.now(); if (note) b.endNote = note; else delete b.endNote; }
+    await db.put('beans', b); return prev;
+  };
+  A.restoreStatus = async (id, prev) => {
+    const b = beanOf(id); if (!b) return;
+    b.status = prev.status || 'active';
+    ['endedAt', 'endNote'].forEach(k => { if (prev[k] != null) b[k] = prev[k]; else delete b[k]; });
+    await db.put('beans', b); A.rerender();
+  };
   A.rate = (brew, isNew) => B.rate.openRate(brew, isNew);
   async function load() { [state.beans, state.brews] = await Promise.all([db.all('beans'), db.all('brews')]); state.settings = db.settings.get(); }
 
@@ -47,11 +81,13 @@
   const flavDots = b => html`<span class="fdots" aria-hidden="true">${[...I().tastedSet(b)].slice(0, 4).map(n => html`<i class="${U.pat(U.notePat(n))}"></i>`)}</span>`;
   const dataLine = b => `${b.doseG} G · ${b.waterG} G · 1:${r1(b.ratio || b.waterG / b.doseG)}`;
   const entry = (b, o = {}) => {
-    const bean = beanOf(b.beanId) || { name: 'House recipe' };
+    const bean = beanOf(b.beanId) || { name: b.beanName || 'House recipe' };
     return html`<button class="jrow" data-act="open-brew" data-v="${b.id}"><span class="jt">${o.date ? U.shortDate(b.at).toUpperCase() : U.clock24(b.at)}</span>
       <span class="jm"><b>${o.noBean ? '' : html`<i class="mi">${U.methodIcon(b.method)}</i>`}${o.noBean ? mLabel(b.method) : bean.name}</b><span class="data">${dataLine(b)}${(b.timing && (b.timing.totalS || b.timing.steepS)) ? ' · ' + C().fmtTime(b.timing.totalS || b.timing.steepS) : ''}</span></span>
       <span class="jr">${U.ratingDots(b.rating)}${flavDots(b)}</span></button>`;
   };
+  /* Journal rows: swipe left (touch or drag) reveals a red Delete behind the row */
+  const swipeEntry = b => html`<div class="swr" data-swipe><button class="swdel" data-act="brew-del" data-v="${b.id}" tabindex="-1" aria-label="Delete this cup">${icon('trash')}<span>Delete</span></button>${entry(b)}</div>`;
   const days = bean => { const f = C().freshness(bean); return f ? f.days : null; };
   const cartridge = bean => {
     if (!bean) return html`<button class="cart" data-act="bag-picker" aria-label="Choose a bag"><span class="sq house" aria-hidden="true"></span><span class="ct"><b>House recipe</b><span class="lbl">No bag picked</span></span><span class="cm">${U.icon('down')}</span></button>`;
@@ -72,7 +108,7 @@
   const saveDraft = () => db.ls.set('last', draft);
   function currentBean() {
     if (draft.beanId === 'none') return null;
-    let b = beanOf(draft.beanId); if (!b || b.status === 'finished') { b = active()[0] || null; draft.beanId = b ? b.id : null; }
+    let b = beanOf(draft.beanId); if (!b || off(b)) { b = active()[0] || null; draft.beanId = b ? b.id : null; }
     return b;
   }
   function plan() {
@@ -270,9 +306,9 @@
   function shelfView() {
     if (!state.beans.length) return html`<h1 class="title">Shelf</h1>${emptyBlock('mug', 'Your shelf is empty. Add the bag you\u2019re drinking now.', html`<button class="btn primary" data-act="add-bag">Add a bag</button><button class="btn" data-act="load-sample">Try sample data</button>`)}`;
     const q = A.ui.shelf.q.toLowerCase(), hit = b => !q || [b.name, b.roaster, b.country, b.process, b.region].join(' ').toLowerCase().includes(q);
-    const act = active().filter(hit), fin = state.beans.filter(b => b.status === 'finished' && hit(b));
+    const act = active().filter(hit), fin = state.beans.filter(b => off(b) && hit(b)).sort((a, c) => offAt(c) - offAt(a));
     const tile = b => { const d = days(b), ph = b.photoIds && b.photoIds[0];
-      return html`<a class="tile ${U.pat(U.bagPat(b))}" href="#/bean/${b.id}" ${ph ? raw('data-photo="' + ph + '" data-kind="thumb"') : ''}>
+      return html`<a class="tile ${U.pat(U.bagPat(b))}" href="#/bean/${b.id}" data-lp="${b.id}" ${ph ? raw('data-photo="' + ph + '" data-kind="thumb"') : ''}>
         <span class="t-top"><span class="plate lbl">${b.roaster || ''}</span>${b.favourite ? html`<span class="fav">${icon('heart')}</span>` : ''}</span>
         <span class="t-mid"><span class="plate t-origin">${b.country || b.name}</span><span class="plate t-sub">${[b.region, b.process].filter(Boolean).join(' · ') || (b.country ? b.name : '')}</span></span>
         <span class="t-bot">${d != null ? html`<span class="plate t-days"><span class="n">${d}</span><span class="lbl">DAYS</span></span>${U.fiveDots(U.freshLevel(d), 'Freshness ' + U.freshLevel(d) + ' out of 5')}` : html`<span class="lbl">NO ROAST DATE</span>`}</span></a>`; };
@@ -280,11 +316,20 @@
       ${state.beans.some(b => b.sample) ? html`<div class="samplebar"><span>These are sample bags, not yours.</span><button class="btn sm" data-act="remove-sample">Remove sample data</button></div>` : ''}
       <input type="search" class="search" id="shelf-q" placeholder="SEARCH BAGS" aria-label="Search bags" value="${A.ui.shelf.q}">
       ${act.length ? html`<div class="shelf">${act.map(tile)}</div>` : html`<p class="muted">${q ? 'No bags match.' : 'No active bags. Add one with the plus button.'}</p>`}
-      ${fin.length ? html`<section class="sec"><div class="lbl">FINISHED</div><div class="list">${fin.map(b => html`<a class="finrow" href="#/bean/${b.id}">${sq(b)}<span class="ct"><b>${b.name}</b><span class="lbl">${b.roaster || ''}</span></span>${icon('chev')}</a>`)}</div></section>` : ''}
+      ${fin.length ? html`<section class="sec"><div class="lbl">OFF THE SHELF</div><div class="list">${fin.map(b => html`<a class="finrow" href="#/bean/${b.id}" data-lp="${b.id}">${sq(b)}<span class="ct"><b>${b.name}</b><span class="lbl">${b.roaster || ''}</span></span><span class="endcol"><span class="endtag ${b.status}">${b.status === 'tossed' ? 'TOSSED' : 'FINISHED'}</span>${b.endedAt ? html`<span class="lbl">${U.shortDate(b.endedAt).toUpperCase()}</span>` : ''}</span></a>`)}</div></section>` : ''}
       </div><button class="fab" data-act="add-bag" aria-label="Add a bag">${icon('plus')}</button>`;
   }
   const kvRow = (k, v) => html`<div class="kv"><span class="lbl">${k}</span><span>${v}</span></div>`;
   const textSec = (label, title, body, href) => html`<section class="sec"><div class="lbl">${label}</div><h3 class="h3">${title}</h3><p class="prose-p">${body}</p>${href ? html`<a class="tbtn" href="${href}">Read more</a>` : ''}</section>`;
+  /* Finished / Tossed: how a bag leaves the shelf. Shown near the top of the bag page. */
+  function statusBlock(bean) {
+    if (off(bean)) {
+      const tossed = bean.status === 'tossed', d = bean.endedAt ? U.shortDate(bean.endedAt).toUpperCase() : '';
+      const at = bean.endedAt ? C().daysBetween(bean.roastDate, bean.endedAt) : null;
+      return html`<div class="offbar"><span class="endtag ${bean.status}">${tossed ? 'TOSSED' : 'FINISHED'}</span><span class="lbl">${[d, at != null && at >= 0 ? 'DAY ' + at : ''].filter(Boolean).join(' · ')}</span>${bean.endNote ? html`<span class="small offnote">${bean.endNote}</span>` : ''}<button class="btn sm" data-act="bean-back" data-v="${bean.id}">Back on the shelf</button></div>`;
+    }
+    return html`<div class="grid2 endbtns"><button class="btn" data-act="bean-finish" data-v="${bean.id}">${icon('check')} Finished</button><button class="btn" data-act="bean-toss" data-v="${bean.id}">${icon('close')} Tossed</button></div>`;
+  }
   function beanView(id) {
     const bean = beanOf(id); if (!bean) return emptyBlock('cup', 'That bag is gone.', html`<a class="btn primary" href="#/shelf">Back to the shelf</a>`);
     const st = I().beanStats(bean, state.brews), kb = KB(), o = kb.origins[bean.country], pro = kb.processes[bean.process];
@@ -300,6 +345,7 @@
         ${hasPhoto ? html`<div class="gallery" id="gallery" aria-label="Photos">${bean.photoIds.map(p => html`<div class="gph pat p${U.bagPat(bean)}" data-photo="${p}" data-kind="full" role="img" aria-label="Photo of the bag, dithered"></div>`)}</div><button class="origbtn" data-act="orig" aria-pressed="false">Original</button>` : html`<span class="bgpat ${U.pat(U.bagPat(bean))}" aria-hidden="true"></span><span class="plate bh-origin">${bean.country}</span>`}
         <button class="iconbtn favbtn" data-act="bean-fav" data-v="${bean.id}" aria-pressed="${pr(bean.favourite)}" aria-label="Favourite">${icon('heart')}</button>
         <div class="bh-name"><span class="lbl">${bean.roaster} · ${U.PATNAMES[U.bagPat(bean)]}</span><h1 class="title">${bean.name}</h1></div></div>
+      ${statusBlock(bean)}
       <div class="stats"><div><span class="doto">${fr ? fr.days : '-'}</span><span class="lbl">Days off roast</span></div><div><span class="doto">${st.remaining != null ? st.remaining : '-'}</span><span class="lbl">G left</span></div><div><span class="doto">${st.cups}</span><span class="lbl">${st.cups === 1 ? 'Cup' : 'Cups'}</span></div></div>
       ${fr ? html`<div class="fresh"><div class="lbl">FRESHNESS</div>${U.freshMeter(fr.days)}<div class="legend"><span class="key win"></span><span class="small">Peak window 7 to 30 days</span><span class="key now"></span><span class="small">Today</span></div></div>` : html`<p class="muted small">Add a roast date to track freshness.</p>`}
       ${(bean.bagNotes || []).length ? html`<div class="chips" aria-label="Bag notes">${bean.bagNotes.map(n => html`<span class="chip f static"><i class="${U.pat(U.notePat(n))}"></i>${n}</span>`)}</div>` : ''}
@@ -315,18 +361,74 @@
       ${pro ? textSec('PROCESS', bean.process, pro.cupEffect + ' ' + pro.brewTip, '#/learn/p/' + encodeURIComponent(bean.process)) : ''}
       ${(bean.varieties || []).filter(v => kb.varieties[v]).map(v => textSec('VARIETY', v, kb.varieties[v].summary + ' ' + kb.varieties[v].cup))}
       <div class="stack acts"><button class="btn primary block" data-act="brew-this" data-v="${bean.id}">${icon('play')} Brew this</button><button class="btn block" data-act="bean-note" data-v="${bean.id}">${icon('mail')} Write to the roaster</button>
-        <div class="grid2"><button class="btn" data-act="bean-edit" data-v="${bean.id}">${icon('edit')} Edit</button><button class="btn" data-act="bean-finish" data-v="${bean.id}">${bean.status === 'finished' ? 'Reopen bag' : 'Mark finished'}</button></div>
-        <button class="btn block" data-act="bean-fav" data-v="${bean.id}" aria-pressed="${pr(bean.favourite)}">${icon('heart')} ${bean.favourite ? 'Favourite' : 'Make a favourite'}</button>
-        <button class="tbtn danger" data-act="bean-delete" data-v="${bean.id}">Delete this bag</button></div>`;
+        <div class="grid2"><button class="btn" data-act="bean-edit" data-v="${bean.id}">${icon('edit')} Edit</button><button class="btn" data-act="bean-fav" data-v="${bean.id}" aria-pressed="${pr(bean.favourite)}">${icon('heart')} Favourite</button></div>
+        <button class="btn danger block" data-act="bean-delete" data-v="${bean.id}">${icon('trash')} Delete bag</button></div>`;
   }
   Object.assign(B.acts, {
     'bean-edit': el => B.rate.openBeanForm(beanOf(el.dataset.v)),
     'bean-note': el => B.openRoasterNote(beanOf(el.dataset.v)),
     'brew-this': el => { draft.beanId = el.dataset.v; draft.ratio = null; saveDraft(); location.hash = '#/'; },
     'bean-fav': async el => { const b = beanOf(el.dataset.v); b.favourite = !b.favourite; b.updatedAt = Date.now(); await db.put('beans', b); A.rerender(); },
-    'bean-finish': async el => { const b = beanOf(el.dataset.v); b.status = b.status === 'finished' ? 'active' : 'finished'; b.updatedAt = Date.now(); await db.put('beans', b); toast(b.status === 'finished' ? 'Marked finished.' : 'Back on the shelf.'); A.rerender(); },
-    'bean-delete': async el => { const b = beanOf(el.dataset.v); if (await B.ui.confirm({ title: 'Delete ' + b.name + '?', text: 'This also deletes its cups and photos. It cannot be undone.', ok: 'Delete' })) { await A.deleteBean(b.id); location.hash = '#/shelf'; } }
+    'bean-finish': el => A.endBag(el.dataset.v, 'finished'),
+    'bean-toss': el => A.tossSheet(el.dataset.v),
+    'bean-back': el => A.endBag(el.dataset.v, 'active'),
+    'bean-delete': el => A.deleteBagSheet(el.dataset.v)
   });
+  A.endBag = async (id, status, note) => {
+    const b = beanOf(id); if (!b) return; const prev = await A.setStatus(id, status, note); haptic(6); A.rerender();
+    U.undoToast(status === 'active' ? 'Back on the shelf.' : status === 'tossed' ? 'Tossed. It is off the shelf.' : 'Finished. It is off the shelf.', () => A.restoreStatus(id, prev));
+  };
+  /* Tossed asks for an optional one-line reason */
+  A.tossSheet = id => {
+    const b = beanOf(id); if (!b) return;
+    const REASONS = ['Stale', 'Didn\u2019t like it', 'Spilled/damaged', 'Other'];
+    const s = sheet({ title: 'Toss ' + b.name + '?', body: html`<p class="lead">It leaves the shelf. Its cups stay in your journal.</p><div class="lbl sub">WHY? OPTIONAL</div><div class="chips" role="group" aria-label="Reason">${REASONS.map(r => html`<button class="chip" data-reason="${r}" aria-pressed="false">${r}</button>`)}</div>
+        <label class="field"><span>One line</span><input type="text" id="toss-note" maxlength="80" autocomplete="off" placeholder="Anything to remember"></label>`,
+      footer: html`<button class="btn" data-close>Cancel</button><button class="btn primary" data-a="toss">Toss it</button>`, onClose: () => { if (go) A.endBag(id, 'tossed', note); } });
+    let go = false, note = '';
+    s.el.addEventListener('click', e => {
+      const c = e.target.closest('[data-reason]');
+      if (c) { const on = c.getAttribute('aria-pressed') !== 'true'; $$('[data-reason]', s.el).forEach(x => x.setAttribute('aria-pressed', 'false')); c.setAttribute('aria-pressed', String(on)); $('#toss-note', s.el).value = on ? c.dataset.reason : ''; return; }
+      if (e.target.closest('[data-a=toss]')) { note = $('#toss-note', s.el).value.trim(); go = true; s.close(); }
+    });
+  };
+  /* Delete a bag: say what goes with it, offer to keep the cups, then Undo for six seconds */
+  A.deleteBagSheet = id => {
+    const b = beanOf(id); if (!b) return;
+    const n = state.brews.filter(x => x.beanId === id).length, ph = (b.photoIds || []).length;
+    const photos = ph ? ph + (ph === 1 ? ' photo' : ' photos') : '';
+    let pick = null;
+    const s = sheet({ title: 'Delete ' + b.name + '?', body: html`<p class="lead">${n ? n + (n === 1 ? ' cup is' : ' cups are') + ' logged on this bag. ' : 'No cups are logged on this bag. '}${photos ? 'Its ' + photos + (ph === 1 ? ' goes' : ' go') + ' with it either way.' : ''}</p>
+        <div class="stack">${n ? html`<button class="btn block" data-del="keep">Delete bag only, keep its ${n === 1 ? 'cup' : 'cups'}</button><button class="btn danger block" data-del="all">Delete bag and its ${n === 1 ? 'cup' : n + ' cups'}</button>` : html`<button class="btn danger block" data-del="all">Delete bag</button>`}<button class="btn block" data-close>Cancel</button></div>`,
+      onClose: async () => {
+        if (!pick) return;
+        const snap = await A.removeBean(id, pick === 'keep'); location.hash = '#/shelf'; haptic(10); A.rerender();
+        U.undoToast('Bag deleted.', async () => { await A.restoreBean(snap); A.rerender(); toast('Bag restored.'); });
+      } });
+    s.el.addEventListener('click', e => { const t = e.target.closest('[data-del]'); if (t) { pick = t.dataset.del; s.close(); } });
+  };
+  /* long-press a shelf tile (or an off-shelf row): quick actions */
+  A.bagActions = id => {
+    const b = beanOf(id); if (!b) return; let next = null;
+    const items = off(b) ? [['open', 'Open'], ['back', 'Back on the shelf'], ['delete', 'Delete']] : [['open', 'Open'], ['finished', 'Finished'], ['tossed', 'Tossed'], ['delete', 'Delete']];
+    const s = sheet({ title: b.name, cls: 'mini', body: html`<p class="lbl">${[b.roaster, off(b) ? b.status.toUpperCase() : ''].filter(Boolean).join(' · ')}</p><div class="stack">${items.map(([k, l]) => html`<button class="btn block ${k === 'delete' ? 'danger' : ''}" data-q="${k}">${l}</button>`)}</div>`,
+      onClose: () => { if (!next) return; setTimeout(() => ({ open: () => { location.hash = '#/bean/' + id; }, finished: () => A.endBag(id, 'finished'), tossed: () => A.tossSheet(id), back: () => A.endBag(id, 'active'), delete: () => A.deleteBagSheet(id) })[next](), 0); } });
+    s.el.addEventListener('click', e => { const t = e.target.closest('[data-q]'); if (t) { next = t.dataset.q; s.close(); } });
+  };
+  (function longPress() {
+    let t = null, x0 = 0, y0 = 0, fired = false, el = null;
+    const clear = () => { clearTimeout(t); t = null; };
+    document.addEventListener('pointerdown', e => {
+      const a = e.target.closest && e.target.closest('[data-lp]'); fired = false; if (!a || (e.pointerType === 'mouse' && e.button !== 0)) return;
+      x0 = e.clientX; y0 = e.clientY; el = a; clear();
+      t = setTimeout(() => { t = null; fired = true; haptic(12); A.bagActions(a.dataset.lp); }, 500);
+    });
+    document.addEventListener('pointermove', e => { if (t && Math.hypot(e.clientX - x0, e.clientY - y0) > 10) clear(); });
+    ['pointerup', 'pointercancel', 'pointerleave'].forEach(k => document.addEventListener(k, e => { if (k === 'pointerleave' && e.target !== document) return; clear(); }));
+    document.addEventListener('contextmenu', e => { if (e.target.closest && e.target.closest('[data-lp]')) e.preventDefault(); });
+    /* the click that follows a long press must not open the bag */
+    document.addEventListener('click', e => { if (fired && e.target.closest && e.target.closest('[data-lp]')) { e.preventDefault(); e.stopPropagation(); fired = false; } }, true);
+  })();
 
   /* ---------- Journal ---------- */
   function journalView() {
@@ -336,21 +438,69 @@
     let day = '';
     return html`<h1 class="title">Journal</h1>
       <div class="chips scroll filters" role="group" aria-label="Filters"><button class="chip" data-act="j-all" aria-pressed="${pr(!f.method && !f.bean)}">All</button>${Object.entries(KB().methods).map(([k, v]) => html`<button class="chip" data-act="j-method" data-v="${k}" aria-pressed="${pr(f.method === k)}">${v.label}</button>`)}<span class="vr" aria-hidden="true"></span>${usedBeans.map(b => html`<button class="chip f" data-act="j-bean" data-v="${b.id}" aria-pressed="${pr(f.bean === b.id)}"><i class="${U.pat(U.bagPat(b))}"></i>${b.name}</button>`)}</div>
-      ${list.length ? html`<div class="jlist">${list.map(b => { const k = U.monoDay(b.at), head = k !== day ? html`<div class="day lbl">${k}</div>` : ''; day = k; return html`${head}${entry(b)}`; })}</div>` : html`<p class="muted">Nothing matches those filters.</p>`}`;
+      ${list.length ? html`<div class="jlist">${list.map(b => { const k = U.monoDay(b.at), head = k !== day ? html`<div class="day lbl">${k}</div>` : ''; day = k; return html`${head}${swipeEntry(b)}`; })}</div>` : html`<p class="muted">Nothing matches those filters.</p>`}`;
   }
   Object.assign(B.acts, {
     'j-method': el => { A.ui.journal.method = A.ui.journal.method === el.dataset.v ? '' : el.dataset.v; A.rerender(); },
     'j-bean': el => { A.ui.journal.bean = A.ui.journal.bean === el.dataset.v ? '' : el.dataset.v; A.rerender(); },
-    'j-all': () => { A.ui.journal.method = ''; A.ui.journal.bean = ''; A.rerender(); }
+    'j-all': () => { A.ui.journal.method = ''; A.ui.journal.bean = ''; A.rerender(); },
+    'brew-del': async el => { await A.deleteBrewUndo(el.dataset.v); }
   });
+  /* delete a cup now, with an Undo toast; the rating sheet's Delete button uses the same path */
+  A.deleteBrewUndo = async id => {
+    const snap = await A.removeBrew(id); haptic(10); A.rerender();
+    U.undoToast('Cup deleted.', async () => { await A.restoreBrew(snap); A.rerender(); toast('Cup restored.'); });
+  };
+  (function swipe() {
+    let row = null, x0 = 0, y0 = 0, dx = 0, base = 0, moved = false, id = null, swipedAt = 0;
+    const W = 96, main = () => $('#main');
+    const set0 = (r, x, anim) => { r.style.transition = anim ? 'transform 140ms var(--ease)' : 'none'; r.style.transform = x ? 'translateX(' + x + 'px)' : ''; r.dataset.open = x ? '1' : ''; };
+    const closeAll = except => $$('.swr .jrow', main()).forEach(r => { if (r !== except && r.dataset.open) set0(r, 0, true); });
+    document.addEventListener('pointerdown', e => {
+      const r = e.target.closest && e.target.closest('.swr .jrow');
+      if (!r) { if (!(e.target.closest && e.target.closest('.swdel'))) closeAll(); return; }
+      if (e.pointerType === 'mouse' && e.button !== 0) return;
+      closeAll(r); row = r; id = e.pointerId; x0 = e.clientX; y0 = e.clientY; base = r.dataset.open ? -W : 0; dx = 0; moved = false;
+    });
+    document.addEventListener('pointermove', e => {
+      if (!row || e.pointerId !== id) return;
+      const mx = e.clientX - x0, my = e.clientY - y0;
+      if (!moved) { if (Math.abs(mx) < 8 || Math.abs(mx) < Math.abs(my)) return; moved = true; try { row.setPointerCapture(id); } catch (err) { /* ignore */ } }
+      dx = Math.max(-W - 24, Math.min(0, base + mx)); set0(row, dx, false); row.dataset.open = dx < -4 ? '1' : '';
+    });
+    const end = e => {
+      if (!row || (e.pointerId !== id)) return;
+      if (moved) { set0(row, dx < -W / 2 ? -W : 0, true); swipedAt = Date.now(); }
+      row = null;
+    };
+    document.addEventListener('pointerup', end); document.addEventListener('pointercancel', end);
+    /* a drag must not count as a tap, and a tap on an open row just closes it */
+    document.addEventListener('click', e => {
+      const r = e.target.closest && e.target.closest('.swr .jrow'); if (!r) return;
+      const justSwiped = Date.now() - swipedAt < 450;
+      if (justSwiped || r.dataset.open) { e.stopPropagation(); e.preventDefault(); if (!justSwiped) set0(r, 0, true); }
+    }, true);
+  })();
 
   /* ---------- Settings ---------- */
-  let installEvt = null;
-  window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); installEvt = e; if (location.hash === '#/settings') A.rerender(); });
+  /* Install: one implementation for the top bar button and the Settings row. Shown whenever Bloom is not running installed. */
+  let installEvt = null, installed = false, lastTop = ['', []];
+  const standalone = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+  const canInstall = () => !installed && !standalone();
+  const refreshInstall = () => { topbar(lastTop[0], lastTop[1]); if (location.hash === '#/settings') A.rerender(); };
+  window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); installEvt = e; refreshInstall(); });
+  window.addEventListener('appinstalled', () => { installed = true; installEvt = null; refreshInstall(); toast('Bloom is installed.'); });
+  try { matchMedia('(display-mode: standalone)').addEventListener('change', refreshInstall); } catch (e) { /* older browsers */ }
+  function installSheet() {
+    sheet({ title: 'Install Bloom', body: html`<p class="lead">Bloom opens like any other app and works offline.</p>
+      <ol class="steps2"><li>In Chrome, tap the \u22EE menu.</li><li>Tap <b>Install app</b> or <b>Add to Home screen</b>.</li><li>Tap Install. Bloom lands on your home screen.</li></ol>
+      <p class="small muted">Already installed? Open it from your home screen. This button hides there.</p>`, footer: html`<button class="btn primary" data-close>Got it</button>` });
+  }
   const bytes = n => (n == null ? 'unknown' : n > 1e6 ? (n / 1e6).toFixed(1) + ' MB' : Math.round(n / 1e3) + ' kB');
   function settingsView() {
     const s = state.settings, theme = db.ls.get('theme', 'auto'), hasSample = state.beans.some(b => b.sample) || state.brews.some(b => b.sample);
     return html`<h1 class="title">Settings</h1>
+      ${canInstall() ? html`<button class="instrow" data-act="install">${icon('download')}<span class="ct"><b>Install Bloom</b><span class="small muted">Open it like any other app, even offline</span></span>${icon('chev')}</button>` : ''}
       <section class="sec"><div class="lbl">APPEARANCE</div><div class="seg three" role="group" aria-label="Theme">${[['auto', 'Auto'], ['light', 'Light'], ['dark', 'Dark']].map(([k, l]) => html`<button data-act="theme" data-v="${k}" aria-pressed="${pr(theme === k)}"><span>${l}</span></button>`)}</div></section>
       <section class="sec"><div class="lbl">BREW DEFAULTS</div>
         <div class="setrow"><span id="sc-l"><b>I time brews on my scale</b><span class="small muted">On: Log this brew is the main button and the in-app timer is the fallback.</span></span><button class="switch" role="switch" aria-checked="${pr(s.timeOnScale !== false)}" aria-labelledby="sc-l" data-act="set-scale" data-v="${s.timeOnScale !== false ? 'false' : 'true'}"><i></i></button></div>
@@ -368,7 +518,6 @@
         <div class="grid2"><button class="btn" data-act="export" data-v="photos">Export with photos</button><button class="btn" data-act="export" data-v="plain">Export without photos</button></div>
         <div class="stack"><button class="btn block" data-act="export-csv">Export brews as CSV</button><button class="btn block" data-act="import">Import a Bloom file</button></div><input type="file" id="import-file" accept="application/json,.json" hidden></section>
       ${B.syncUI ? B.syncUI.section() : ''}
-      <section class="sec"><div class="lbl">INSTALL</div>${installEvt ? html`<button class="btn primary block" data-act="install">Install Bloom</button>` : html`<p class="small muted">Use your browser menu and choose Add to Home screen or Install app. It works offline once installed.</p>`}</section>
       <section class="sec"><div class="lbl">SAMPLE NOTEBOOK</div><p class="small muted">Illustrative bags and cups so you can see every screen working. Clearly marked, easy to remove.</p>${hasSample ? html`<button class="btn block" data-act="remove-sample">Remove sample data</button>` : html`<button class="btn block" data-act="load-sample">Load sample notebook</button>`}</section>
       <section class="sec"><div class="lbl">DANGER ZONE</div><button class="btn danger block" data-act="erase">Erase everything</button></section>
       <p class="muted small foot">A notebook for curious brewers. Your data stays on this device unless you turn on Sync.</p>`;
@@ -391,7 +540,12 @@
     'roaster-add': () => { const n = $('#rs-name').value.trim(); if (!n) return; state.settings.roasters.push({ name: n, city: $('#rs-city').value.trim() }); db.settings.set({ roasters: state.settings.roasters }); A.rerender(); },
     'roaster-del': el => { state.settings.roasters.splice(+el.dataset.v, 1); db.settings.set({ roasters: state.settings.roasters }); A.rerender(); },
     'grinder-add': () => { state.settings.grinders.push({ name: 'My grinder', min: 1, max: 40, unit: 'setting' }); db.settings.set({ grinders: state.settings.grinders }); A.rerender(); },
-    install: async () => { if (!installEvt) return; installEvt.prompt(); await installEvt.userChoice; installEvt = null; A.rerender(); },
+    install: async () => {
+      if (!installEvt) { installSheet(); return; }
+      const e = installEvt; installEvt = null; /* a saved event can prompt only once */
+      try { e.prompt(); await e.userChoice; } catch (err) { /* ignore */ }
+      refreshInstall();
+    },
     export: async el => { const data = await db.exportAll(el.dataset.v === 'photos'); await deliver(new Blob([JSON.stringify(data)], { type: 'application/json' }), 'bloom-' + B.ui.dateStr() + '.json'); },
     'export-csv': async () => {
       const head = ['date', 'bag', 'roaster', 'method', 'brewer', 'coffee_g', 'water_g', 'ratio', 'temp_c', 'grind', 'bloom_s', 'total_s', 'rating', 'tasted', 'issues', 'comment'];
@@ -412,11 +566,11 @@
   const TABS = [['', 'Brew', 'brew'], ['shelf', 'Shelf', 'shelf'], ['journal', 'Journal', 'journal'], ['insights', 'Insights', 'insights'], ['learn', 'Learn', 'learn']];
   let current = { name: '' };
   function topbar(name, parts) {
-    let back = null, label = '';
+    lastTop = [name, parts]; let back = null, label = '';
     if (name === 'bean') { back = '#/shelf'; label = 'Bag'; }
     else if (name === 'settings') { back = '#/'; label = 'Settings'; }
     else if (name === 'learn' && parts.length) { back = parts[0] === 'o' ? '#/learn/origins' : parts[0] === 'p' ? '#/learn/processes' : '#/learn'; label = parts[0] === 'a' ? 'Article' : 'Learn'; }
-    set($('#topbar'), html`${back ? html`<a class="iconbtn" href="${back}" aria-label="Back">${icon('back')}</a><span class="lbl bar-label">${label}</span>` : html`<span class="wordmark">BLOOM</span>`}<span class="grow"></span><a class="iconbtn" id="gear" href="#/settings" aria-label="Settings">${icon('gear')}</a>`);
+    set($('#topbar'), html`${back ? html`<a class="iconbtn" href="${back}" aria-label="Back">${icon('back')}</a><span class="lbl bar-label">${label}</span>` : html`<span class="wordmark">BLOOM</span>`}<span class="grow"></span>${canInstall() ? html`<button class="instbtn" data-act="install" aria-label="Install Bloom">${icon('download')}<span>INSTALL</span></button>` : ''}<a class="iconbtn" id="gear" href="#/settings" aria-label="Settings">${icon('gear')}</a>`);
   }
   function render(keepScroll) {
     const parts = location.hash.replace(/^#\/?/, '').split('/').filter(Boolean).map(decodeURIComponent), name = parts[0] || '';
@@ -434,6 +588,7 @@
     B.ui.lazy(main, scope);
     if (!name) { bindDial(main); brewOut(); }
     if (name === 'settings') afterSettings();
+    if (name === 'learn' && !parts[1] && B.globe) B.globe.mount(main, scope);
     if (keepScroll) window.scrollTo(0, y); else if (name !== current.name || parts.join('/') !== current.path) window.scrollTo(0, 0);
     current = { name, path: parts.join('/') };
   }

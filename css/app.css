@@ -390,3 +390,50 @@ ul.tight { margin: 0 0 12px; padding-left: 1.1em; } ul.tight li { margin: 4px 0;
 
 /* Shown whenever sample data is present, so it is never mistaken for the owner's notebook */
 .samplebar { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin: 12px 0 4px; padding: 10px 12px; border: 1.5px dashed var(--red); border-radius: var(--r); font: 400 12px/1.4 var(--mono); letter-spacing: .06em; text-transform: uppercase; }
+
+/* ---- install control (top bar + Settings row) ---- */
+.instbtn { position: relative; display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 10px 0 7px; margin-right: 2px; flex: none; background: var(--i-ink); color: var(--i-bg); border-radius: 4px; box-shadow: 2px 2px 0 var(--i-ink-3); font: 700 11px var(--mono); letter-spacing: .12em; transition: transform 90ms, box-shadow 90ms; }
+.instbtn::after { content: ""; position: absolute; inset: -7px -3px; }
+.instbtn:active { transform: translate(2px, 2px); box-shadow: none; }
+.instbtn svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: square; }
+.instrow { display: flex; align-items: center; gap: 14px; width: 100%; margin-top: 20px; padding: 14px 16px; text-align: left; border: 2px solid var(--edge); border-radius: var(--r); background: var(--raised); box-shadow: 0 var(--press) 0 var(--edge); transition: transform 90ms, box-shadow 90ms; }
+.instrow:active { transform: translateY(var(--press)); box-shadow: none; }
+.instrow .ct { display: grid; flex: 1; min-width: 0; } .instrow .ct b { font-size: 17px; }
+.instrow svg { width: 24px; height: 24px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: square; }
+.steps2 { margin: 0 0 16px; padding-left: 22px; } .steps2 li { margin: 10px 0; font-size: 16px; }
+
+/* ---- undo toast (above the tab bar) ---- */
+#undo-toasts { position: fixed; left: 0; right: 0; bottom: calc(var(--tab) + env(safe-area-inset-bottom) + 14px); z-index: 90; display: flex; flex-direction: column; align-items: center; gap: 8px; pointer-events: none; }
+.toast.act { pointer-events: auto; display: flex; align-items: center; gap: 14px; padding: 6px 6px 6px 14px; }
+.toast .undo { min-height: 40px; padding: 0 14px; background: var(--ink); color: var(--bg); border-radius: 4px; font: 700 12px var(--mono); letter-spacing: .12em; text-transform: uppercase; }
+.toast .undo:active { transform: translateY(2px); }
+
+/* ---- journal swipe to delete ---- */
+.swr { position: relative; overflow: hidden; }
+.swr .jrow { position: relative; background: var(--bg); touch-action: pan-y; -webkit-user-select: none; user-select: none; }
+.swdel { position: absolute; top: 0; right: 0; bottom: 0; width: 96px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; background: var(--red); color: var(--red-ink); font: 700 11px var(--mono); letter-spacing: .12em; text-transform: uppercase; }
+.swdel svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: square; }
+.sheet footer .btn.danger { flex: none; width: auto; padding: 0 16px; }
+
+/* ---- finished vs tossed ---- */
+[data-lp] { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
+.endtag { display: inline-block; font: 700 10px/1 var(--mono); letter-spacing: .14em; padding: 4px 6px; border: 1.5px solid var(--edge); border-radius: 4px; color: var(--ink); white-space: nowrap; }
+.endtag.tossed { background: var(--ink); color: var(--bg); }
+.endcol { display: grid; justify-items: end; gap: 5px; flex: none; }
+.finrow .ct { flex: 1; min-width: 0; display: grid; } .finrow .ct b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.endbtns { margin-top: 16px; } .endbtns .btn { min-height: 48px; padding: 0 12px; }
+.endbtns .btn svg, .offbar .btn svg { width: 20px; height: 20px; }
+.offbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-top: 16px; padding: 12px 14px; border: 1.5px solid var(--edge); border-radius: 4px; background: var(--panel); }
+.offbar .offnote { flex-basis: 100%; order: 3; } .offbar .btn { margin-left: auto; }
+.sheet.mini .stack { margin-top: 12px; } .sheet.origin { max-height: 84dvh; }
+
+/* ---- origin atlas (Learn) ---- */
+.atlas .takeaway { margin-bottom: 6px; }
+.globe { position: relative; width: 100%; max-width: 360px; margin: 0 auto; }
+.globe canvas { display: block; width: 100%; aspect-ratio: 1; touch-action: pan-y; cursor: grab; border-radius: 4px; }
+.globe canvas:active { cursor: grabbing; }
+.gpause { position: absolute; right: 0; bottom: 4px; width: 40px; height: 40px; background: var(--bg); border: 1.5px solid var(--edge); box-shadow: 2px 2px 0 var(--edge); }
+.gpause:active { transform: translate(2px, 2px); box-shadow: none; }
+.glegend { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 6px 8px; margin: 4px 0 0; }
+.gl-red { width: 9px; height: 9px; border-radius: 50%; background: var(--red); } .gl-belt { margin-left: 10px; width: 26px; height: 0; border-top: 2px dotted var(--ink-3); }
+.originlist { margin-top: 22px; display: grid; gap: 16px; } .originlist .oc > .lbl { margin-bottom: 8px; }

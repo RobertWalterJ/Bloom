@@ -67,7 +67,7 @@
     function finish() {
       const e = Math.round(elapsed()); running = false; started = false; clearInterval(timer); SND().hold('timer', false); SND().play('finish');
       const find = l => (laps.find(x => x.label === l) || {}).atS;
-      const timing = { bloomWaterG: plan.method === 'pourover' ? Math.round(plan.doseG * 2) : 0, bloomS: plan.method === 'pourover' ? (find('Bloom ended') || 0) : 0, laps,
+      const timing = { bloomWaterG: plan.method === 'pourover' ? (plan.bloomG != null ? plan.bloomG : C().bloomWater(plan.doseG, plan.waterG, { method: 'pourover', mult: plan.pourOpts && plan.pourOpts.bloomMult })) : 0, bloomS: plan.method === 'pourover' ? (find('Bloom ended') || 0) : 0, laps,
         totalS: laps.length ? laps[laps.length - 1].atS : e, steepS: plan.method === 'frenchpress' ? (find('Plunged') || e) : 0 };
       if (plan.method === 'frenchpress') timing.totalS = timing.steepS;
       s.close();
@@ -143,7 +143,8 @@
           <input id="t-total" class="tinput" type="text" inputmode="numeric" autocomplete="off" placeholder="0:00" data-time="1" aria-label="${fp ? 'Steep time' : 'Total time'} in minutes and seconds" value="${totalNow() ? C().fmtTime(totalNow()) : ''}"></div>
         <div class="chips" id="t-chips" role="group" aria-label="Quick total times">${totalChips(d.method).map(v => html`<button type="button" class="chip" data-tt="${v}" aria-pressed="${String(totalNow() === v)}">${C().fmtTime(v)}</button>`)}</div>
         ${d.method === 'pourover' ? html`<div class="trow bl"><span class="tlab">Bloom length</span><span class="data" id="t-bloom-v">${d.timing.bloomS ? d.timing.bloomS + ' s' : ''}</span></div>
-          <div class="chips" id="b-chips" role="group" aria-label="Bloom length">${[30, 40, 45, 60].map(v => html`<button type="button" class="chip" data-bs="${v}" aria-pressed="${String(+d.timing.bloomS === v)}">${v} s</button>`)}<input class="custom" type="number" inputmode="numeric" placeholder="Other" aria-label="Custom bloom seconds" data-f="timing.bloomS" value="${d.timing.bloomS && ![30, 40, 45, 60].includes(+d.timing.bloomS) ? d.timing.bloomS : ''}"></div>` : ''}
+          <div class="chips" id="b-chips" role="group" aria-label="Bloom length">${[30, 40, 45, 60].map(v => html`<button type="button" class="chip" data-bs="${v}" aria-pressed="${String(+d.timing.bloomS === v)}">${v} s</button>`)}<input class="custom" type="number" inputmode="numeric" placeholder="Other" aria-label="Custom bloom seconds" data-f="timing.bloomS" value="${d.timing.bloomS && ![30, 40, 45, 60].includes(+d.timing.bloomS) ? d.timing.bloomS : ''}"></div>
+          <div class="chips qbloom" role="group" aria-label="How the bloom went">${bloomFxChips(d)}</div>` : ''}
         ${lapList.length ? html`<details class="disc" id="t-laps" ${lapList.some(l => lapNow(l)) ? raw('open') : ''}><summary><span class="lbl">ADD POUR TIMES</span>${icon('down')}</summary>${lapList.map((l, i) => html`<div class="trow"><label class="tlab" for="t-lap${i}">${l.lap.replace(/ done$/, '')} finished</label><input id="t-lap${i}" class="tinput sm" type="text" inputmode="numeric" autocomplete="off" placeholder="0:00" data-lap="${l.lap}" value="${lapNow(l) ? C().fmtTime(lapNow(l)) : ''}"></div>`)}</details>` : ''}</section>
       <section class="rsec"><div class="lbl">HOW WAS THE CUP?</div>${scoreHtml(d.rating)}</section>
       ${bean.bagNotes && bean.bagNotes.length ? html`<section class="rsec"><div class="lbl">BAG NOTES</div><div id="r-bm">${bmRows()}</div></section>` : ''}
@@ -151,7 +152,7 @@
         <input type="search" id="nq" class="search" placeholder="SEARCH NOTES OR ADD YOUR OWN" aria-label="Search tasting notes" value="${ui.q}" autocomplete="off">
         <div id="np-res"></div></section>
       <section class="rsec"><div class="lbl">THE CUP</div>${attrNames.map(([k, l]) => html`<div class="arow"><span class="lbl">${l}</span>${U.detent({ key: 'at-' + k, n: 5, index: d.attrs[k] ? d.attrs[k] - 1 : null, aria: l + ', 1 to 5' })}<span class="data" id="ao-${k}">${d.attrs[k] || '-'}</span></div>`)}</section>
-      <section class="rsec"><div class="lbl">ANYTHING OFF?</div>${groups.map(([g, l]) => html`<div class="lbl sub">${l}</div><div class="chips">${KB().issues.filter(x => x.group === g).map(x => html`<button type="button" class="chip bad" data-is="${x.id}" aria-pressed="${String(d.issues.includes(x.id))}">${x.label}</button>`)}</div>`)}</section>
+      <section class="rsec"><div class="lbl">ANYTHING OFF?</div>${groups.map(([g, l]) => html`<div class="lbl sub">${l}</div><div class="chips">${KB().issues.filter(x => x.group === g && !(d.method === 'pourover' && BLOOM_FX.includes(x.id))).map(x => html`<button type="button" class="chip bad" data-is="${x.id}" aria-pressed="${String(d.issues.includes(x.id))}">${x.label}</button>`)}</div>`)}</section>
       <details class="disc" id="r-details"><summary><span class="lbl">BREW DETAILS</span>${icon('down')}</summary>
         <div class="grid3"><label class="field"><span>Coffee g</span><input type="number" inputmode="decimal" step="0.1" data-f="doseG" value="${d.doseG}"></label>
           <label class="field"><span>Water g</span><input type="number" inputmode="decimal" data-f="waterG" value="${d.waterG}"></label>
@@ -200,7 +201,7 @@
         <p class="legend-l">A simplified brew control chart. Left is under-extracted, right is over-extracted, up is stronger. The red dot is this cup${prevPt ? ', the ring is your previous cup of this bag' : ''}.</p>
         <div class="verdict ${dx.verdict}">${dx.verdictLabel}</div><p class="headline">${dx.headline}</p>${adv && adv.outcome ? html`<p class="outcome">${adv.outcome}</p>` : ''}
         ${dx.reasons.length ? html`<div class="lbl">WHY</div><ul class="tight">${dx.reasons.map(r => html`<li>${r}</li>`)}</ul>` : ''}
-        <div class="lbl">NEXT TIME</div><div class="one"><span class="lbl">Change this one thing</span><p>${first}</p></div>${more.length ? html`<ul class="tight">${more.map(r => html`<li>${r}</li>`)}</ul>` : ''}
+        <div class="lbl">NEXT TIME</div><div class="one"><span class="lbl">Change this one thing</span><p>${first}</p></div>${more.length ? html`<ul class="tight">${more.map(r => html`<li>${r}</li>`)}</ul>` : ''}${adv && adv.basis ? html`<p class="small muted basis">${adv.basis}</p>` : ''}
         ${bn ? html`<div class="lbl">THE BAG VS YOUR CUP</div><div class="chips">${bn.found.map(n => html`<span class="chip f on static"><i class="${U.pat(U.notePat(n))}"></i>${n} · found</span>`)}${bn.faint.map(n => html`<span class="chip f static faintc"><i class="${U.pat(U.notePat(n))}"></i>${n} · faint</span>`)}${bn.missed.map(n => html`<span class="chip f static missc"><i class="${U.pat(U.notePat(n))}"></i>${n} · missed</span>`)}</div><p>${bn.text}</p>` : ''}
         <p class="muted small">Saved to your journal. A guide, not a verdict: your palate gets the last word.</p></div>`);
       s.body.scrollTop = 0;
@@ -253,7 +254,10 @@
   }
 
   /* ---------- quick follow-up: the few questions after a brew, on one screen ---------- */
-  const QUICK_ISSUES = ['sour', 'bitter', 'weak', 'strong', 'clogged', 'fast-drawdown'];
+  const QUICK_ISSUES = ['sour', 'bitter', 'weak', 'strong', 'clogged'];
+  /* what the bloom did, as three chips beside the time: they feed the next cup's bloom (grams and wait) */
+  const BLOOM_FX = ['gassy', 'flat-bloom', 'dry-clumps'];
+  const bloomFxChips = (d, cls) => BLOOM_FX.map(id => KB().issues.find(x => x.id === id)).filter(Boolean).map(x => html`<button type="button" class="chip bad ${cls || ''}" data-is="${x.id}" aria-pressed="${String(d.issues.includes(x.id))}">${x.label}</button>`);
   const hmq = at => { const t = new Date(at); return t.getHours() + ':' + String(t.getMinutes()).padStart(2, '0'); };
   function openQuick(brew, o) {
     o = o || {};
@@ -263,14 +267,15 @@
     let more = false, handled = false;
     const totalNow = () => (fp ? d.timing.steepS || d.timing.totalS : d.timing.totalS) || 0;
     const bmRows = () => html`${notes.map(n => html`<div class="bmrow"><span class="bmn"><i class="${U.pat(U.notePat(n))}"></i>${n}</span><div class="tri" role="group" aria-label="${n}">${['found', 'faint', 'missed'].map(v => html`<button type="button" class="${v}" data-bm="${n}|${v}" aria-pressed="${String(d.bagMatch[n] === v)}">${v[0].toUpperCase() + v.slice(1)}</button>`)}</div></div>`)}`;
-    const issueChips = () => { const all = KB().issues, top = QUICK_ISSUES.map(id => all.find(x => x.id === id)).filter(Boolean), rest = all.filter(x => !QUICK_ISSUES.includes(x.id));
+    const issueChips = () => { const all = KB().issues, top = QUICK_ISSUES.map(id => all.find(x => x.id === id)).filter(Boolean), rest = all.filter(x => !QUICK_ISSUES.includes(x.id) && !(d.method === 'pourover' && BLOOM_FX.includes(x.id)));
       return html`${(more ? top.concat(rest) : top).map(x => html`<button type="button" class="chip bad" data-is="${x.id}" aria-pressed="${String(d.issues.includes(x.id))}">${x.label}</button>`)}<button type="button" class="chip" data-more="1" aria-expanded="${String(more)}">${more ? 'Fewer' : 'More'}</button>`; };
     const form = () => html`<p class="lbl rhead">BREWED ${hmq(d.at)} · ${mLabel(d.method).toUpperCase()} · ${d.doseG} G → ${d.waterG} G</p>
       <section class="qsec"><div class="lbl">SCORE</div>${scoreHtml(d.rating)}</section>
       <section class="qsec"><div class="lbl">TOTAL TIME FROM YOUR SCALE</div>
         <div class="trow"><label class="tlab" for="q-total">${fp ? 'Steep finished' : d.method === 'aeropress' ? 'Press done' : 'Drawdown finished'}</label><input id="q-total" class="tinput" type="text" inputmode="numeric" autocomplete="off" placeholder="0:00" aria-label="Total time in minutes and seconds" value="${totalNow() ? C().fmtTime(totalNow()) : ''}"></div>
         <div class="chips" id="q-chips" role="group" aria-label="Quick total times">${totalChips(d.method).map(v => html`<button type="button" class="chip" data-tt="${v}" aria-pressed="${String(totalNow() === v)}">${C().fmtTime(v)}</button>`)}</div>
-        <button type="button" class="qhint" id="q-hint" data-hint="1" hidden></button></section>
+        <button type="button" class="qhint" id="q-hint" data-hint="1" hidden></button>
+        ${d.method === 'pourover' ? html`<div class="chips qbloom" id="q-bloom" role="group" aria-label="How the bloom went">${bloomFxChips(d)}</div>` : ''}</section>
       ${notes.length ? html`<section class="qsec"><div class="lbl">THE BAG’S NOTES</div><div id="q-bm">${bmRows()}</div></section>` : ''}
       <section class="qsec"><div class="lbl">ANYTHING OFF?</div><div class="chips" id="q-is">${issueChips()}</div></section>
       <section class="qsec"><label class="field"><span>One line</span><input type="text" id="q-note" maxlength="140" autocomplete="off" placeholder="Anything worth remembering" value="${d.comment}"></label></section>`;

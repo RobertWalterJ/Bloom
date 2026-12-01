@@ -7,7 +7,15 @@
   const clone = o => JSON.parse(JSON.stringify(o));
   const setPath = (o, path, v) => { const k = path.split('.'); const last = k.pop(); k.reduce((a, x) => (a[x] = a[x] || {}), o)[last] = v; };
   const num = v => (v === '' || v == null || isNaN(+v) ? null : +v);
+  const SND = () => B.sound || { play() {}, hold() {} };
   const mLabel = m => KB().methods[m].label;
+  /* typed or pasted notes: a separator (+ , ; & / and, a line break) closes a note. While typing one character at a time the last fragment stays in the box;
+     a paste, a fill or a trailing separator commits everything. Returns null when there is nothing to split. */
+  function noteFeed(v, e) {
+    if (!C().hasNoteSep(v)) return null;
+    const typing = e && e.inputType === 'insertText' && e.data && e.data.length === 1, ends = /(?:[+,;&\/\r\n]\s*|\s+and\s+)$/i.test(v), parts = C().splitNotes(v);
+    return !typing || ends ? { add: parts, rest: '' } : { add: parts.slice(0, -1), rest: parts[parts.length - 1] || '' };
+  }
 
   /* ---------- score: five tactile dots, half steps by tapping the left half ---------- */
   function scoreHtml(v) {
@@ -25,7 +33,7 @@
     const bound = new Set(steps.filter(s => s.atS > 0 && s.atS < end).map(s => Math.round(s.atS / end * 60) % 60));
     const dots = Array.from({ length: 60 }, (_, i) => { const a = (i / 60) * 2 * Math.PI - Math.PI / 2, red = bound.has(i); return `<circle class="${red ? 'bd' : 'd'}" data-i="${i}" cx="${(150 + 138 * Math.cos(a)).toFixed(1)}" cy="${(150 + 138 * Math.sin(a)).toFixed(1)}" r="${red ? 5 : 3.2}"/>`; }).join('');
 
-    const s = sheet({ title: 'Brew timer', full: true, cls: 'timer-sheet dk', keep: () => started && !discard, onClose: () => { clearInterval(timer); releaseWake(); },
+    const s = sheet({ title: 'Brew timer', full: true, cls: 'timer-sheet dk', keep: () => started && !discard, onClose: () => { clearInterval(timer); releaseWake(); SND().hold('timer', false); },
       body: html`<div class="timer">
         <div class="lbl t-eye">${bean ? bean.name : 'House recipe'} · ${mLabel(plan.method)} · ${plan.doseG} G → ${plan.waterG} G</div>
         <div class="tring"><svg viewBox="0 0 300 300" aria-hidden="true">${raw(dots)}</svg>
@@ -43,7 +51,7 @@
       set($('#t-btns', s.el), !started ? html`<span class="tside"></span><button class="lapbtn" data-a="start" aria-label="Start the timer"><span>START</span></button><span class="tside"></span>`
         : html`<button class="tside tctl" data-a="pause" aria-label="${running ? 'Pause' : 'Resume'}">${icon(running ? 'pause' : 'play')}<span class="lbl">${running ? 'Pause' : 'Resume'}</span></button>
           <button class="lapbtn" data-a="lap" ${done ? raw('disabled') : ''} aria-label="${done ? 'All laps recorded' : 'Lap: ' + miles[laps.length].lap}"><span>${done ? 'DONE' : 'LAP'}</span></button>
-          <button class="tside tctl ${done ? 'hot' : ''}" data-a="finish" aria-label="Finish">${icon('stop')}<span class="lbl">Finish</span></button>`);
+          <button class="tside tctl ${done ? 'hot' : ''}" data-a="finish" data-quiet aria-label="Finish">${icon('stop')}<span class="lbl">Finish</span></button>`);
     }
     function paint() {
       const e = elapsed(), i = stepIdx(e), st = steps[i], nx = steps[i + 1];
@@ -54,12 +62,12 @@
       $('#t-now', s.el).textContent = st.label;
       set($('#t-goal', s.el), st.toG != null && st.toG > prev(i) ? html`Pour to <span class="doto red">${st.toG}</span> g` : html`${st.note}`);
       $('#t-next', s.el).textContent = nx ? 'Next: ' + nx.label.toLowerCase() + ' at ' + C().fmtTime(nx.atS) + (nx.toG && nx.toG > st.toG ? ' to ' + nx.toG + ' g' : '') : 'Aim to finish by ' + C().fmtTime(tgt[1]);
-      if (i !== last) { if (last >= 0) haptic(30); last = i; }
+      if (i !== last) { if (last >= 0) { haptic(30); SND().play('chime'); } last = i; }
     }
     function finish() {
-      const e = Math.round(elapsed()); running = false; started = false; clearInterval(timer);
+      const e = Math.round(elapsed()); running = false; started = false; clearInterval(timer); SND().hold('timer', false); SND().play('finish');
       const find = l => (laps.find(x => x.label === l) || {}).atS;
-      const timing = { bloomWaterG: plan.method === 'pourover' ? Math.round(plan.doseG * 2) : 0, bloomS: plan.method === 'pourover' ? (find('Bloom ended') || 0) : 0, laps,
+      const timing = { bloomWaterG: plan.method === 'pourover' ? (plan.bloomG != null ? plan.bloomG : C().bloomWater(plan.doseG, plan.waterG, { method: 'pourover', mult: plan.pourOpts && plan.pourOpts.bloomMult })) : 0, bloomS: plan.method === 'pourover' ? (find('Bloom ended') || 0) : 0, laps,
         totalS: laps.length ? laps[laps.length - 1].atS : e, steepS: plan.method === 'frenchpress' ? (find('Plunged') || e) : 0 };
       if (plan.method === 'frenchpress') timing.totalS = timing.steepS;
       s.close();
@@ -68,8 +76,8 @@
     s.el.addEventListener('click', ev => {
       const b = ev.target.closest('[data-a]'); if (!b) return;
       const a = b.dataset.a;
-      if (a === 'start') { started = running = true; t0 = clock(); base = 0; wakeOn(); timer = setInterval(paint, 200); buttons(); paint(); haptic(40); }
-      else if (a === 'pause') { if (running) { base = elapsed(); running = false; releaseWake(); } else { t0 = clock(); running = true; wakeOn(); } buttons(); }
+      if (a === 'start') { started = running = true; t0 = clock(); base = 0; wakeOn(); SND().hold('timer', true); if (plan.method === 'pourover') SND().play('bloom'); timer = setInterval(paint, 200); buttons(); paint(); haptic(40); }
+      else if (a === 'pause') { if (running) { base = elapsed(); running = false; releaseWake(); SND().hold('timer', false); } else { t0 = clock(); running = true; wakeOn(); SND().hold('timer', true); } buttons(); }
       else if (a === 'lap') { laps.push({ label: miles[laps.length].lap, atS: Math.round(elapsed()) }); haptic(30); buttons(); }
       else if (a === 'finish') finish();
       else if (a === 'manual') { discard = true; s.close(); setTimeout(() => A().rate(plan.draft, true), 220); }
@@ -117,7 +125,7 @@
     const ui = { fam: null, q: '' }, fp = d.method === 'frenchpress';
     d.timing.laps = d.timing.laps || [];
     const totalNow = () => (fp ? d.timing.steepS || d.timing.totalS : d.timing.totalS) || 0;
-    const lapList = C().recipe(d.method, d.doseG || 15, d.waterG || 250).filter(s => s.lap && !SKIP_LAPS.includes(s.lap));
+    const lapList = C().recipe(d.method, d.doseG || 15, d.waterG || 250, d.pourPlan).filter(s => s.lap && !SKIP_LAPS.includes(s.lap));
     const lapNow = l => (d.timing.laps.find(x => x.label === l.lap) || {}).atS || 0;
     const fromTimer = d.timing.laps.length > 0;
     const fams = []; KB().flavours.forEach(f => { let e = fams.find(x => x.family === f.family); if (!e) fams.push(e = { family: f.family, subs: [] }); e.subs.push(f); });
@@ -167,6 +175,7 @@
       }
     }
     const paintScore = () => { const el = $('#r-score', s.el); el.outerHTML = scoreHtml(d.rating).s; };
+    const addTasted = list => list.forEach(n => { if (!d.tasted.some(x => x.toLowerCase() === n.toLowerCase())) d.tasted.push(n); });
 
     function sync() { // clean the draft into a saved brew
       d.doseG = num(d.doseG) || 0; d.waterG = num(d.waterG) || 0; d.tempC = num(d.tempC);
@@ -183,19 +192,21 @@
       const dx = I().diagnose(d, bean, { grinders }), bn = dx.bagNotes;
       const prevB = S.brews.filter(b => b.beanId === d.beanId && b.id !== d.id && b.rating != null && b.at < d.at).sort((a, b) => b.at - a.at)[0];
       const prevPt = prevB ? I().mapPoint(prevB, I().diagnose(prevB, bean, { grinders })) : null;
-      const [first, ...more] = dx.nextTime;
+      let [first, ...more] = dx.nextTime;
+      const adv = bean.id ? I().nextAdvice(bean, d.method, S.brews, S.settings, d.waterG, d.brewer) : null;   // same adapt logic as the Brew screen
+      if (adv && adv.first) { first = adv.first; more = adv.more; }
       s.render(html`<div class="dxv">
         ${extractionMap(dx, d, prevPt)}
         <p class="legend-l">A simplified brew control chart. Left is under-extracted, right is over-extracted, up is stronger. The red dot is this cup${prevPt ? ', the ring is your previous cup of this bag' : ''}.</p>
-        <div class="verdict ${dx.verdict}">${dx.verdictLabel}</div><p class="headline">${dx.headline}</p>
+        <div class="verdict ${dx.verdict}">${dx.verdictLabel}</div><p class="headline">${dx.headline}</p>${adv && adv.outcome ? html`<p class="outcome">${adv.outcome}</p>` : ''}
         ${dx.reasons.length ? html`<div class="lbl">WHY</div><ul class="tight">${dx.reasons.map(r => html`<li>${r}</li>`)}</ul>` : ''}
-        <div class="lbl">NEXT TIME</div><div class="one"><span class="lbl">Change this one thing</span><p>${first}</p></div>${more.length ? html`<ul class="tight">${more.map(r => html`<li>${r}</li>`)}</ul>` : ''}
+        <div class="lbl">NEXT TIME</div><div class="one"><span class="lbl">Change this one thing</span><p>${first}</p></div>${more.length ? html`<ul class="tight">${more.map(r => html`<li>${r}</li>`)}</ul>` : ''}${adv && adv.basis ? html`<p class="small muted basis">${adv.basis}</p>` : ''}
         ${bn ? html`<div class="lbl">THE BAG VS YOUR CUP</div><div class="chips">${bn.found.map(n => html`<span class="chip f on static"><i class="${U.pat(U.notePat(n))}"></i>${n} · found</span>`)}${bn.faint.map(n => html`<span class="chip f static faintc"><i class="${U.pat(U.notePat(n))}"></i>${n} · faint</span>`)}${bn.missed.map(n => html`<span class="chip f static missc"><i class="${U.pat(U.notePat(n))}"></i>${n} · missed</span>`)}</div><p>${bn.text}</p>` : ''}
         <p class="muted small">Saved to your journal. A guide, not a verdict: your palate gets the last word.</p></div>`);
       s.body.scrollTop = 0;
       s.renderFooter(html`<button class="btn" data-a="edit">Edit cup</button><button class="btn primary" data-close>Done</button>`);
     }
-    const footer = () => html`${isNew ? '' : html`<button class="btn danger" data-a="del">${icon('trash')} Delete</button>`}<button class="btn primary" data-a="save">Save and diagnose</button>`;
+    const footer = () => html`${isNew ? '' : html`<button class="btn danger" data-a="del" data-quiet>${icon('trash')} Delete</button>`}<button class="btn primary" data-a="save" data-quiet>Save and diagnose</button>`;
 
     const s = sheet({ title: isNew ? 'Rate this cup' : 'Edit cup', full: true, body: html``, footer: html``, onClose: () => A().refresh() });
     const draw = () => { s.render(form()); pickerSel(); pickerRes(); };
@@ -203,17 +214,17 @@
 
     s.el.addEventListener('click', async e => {
       const t = e.target.closest('button'); if (!t) return;
-      if (t.dataset.star) { const r = t.getBoundingClientRect(), i = +t.dataset.star; d.rating = e.clientX - r.left < r.width / 2 ? i - 0.5 : i; haptic(6); paintScore(); }
+      if (t.dataset.star) { const r = t.getBoundingClientRect(), i = +t.dataset.star; d.rating = e.clientX - r.left < r.width / 2 ? i - 0.5 : i; haptic(6); paintScore(); SND().play('score', d.rating); }
       else if (t.dataset.bm) { const [n, v] = t.dataset.bm.split('|'); d.bagMatch[n] = d.bagMatch[n] === v ? null : v; set($('#r-bm', s.el), bmRows()); }
       else if (t.dataset.tn) { const n = t.dataset.tn; d.tasted = d.tasted.includes(n) ? d.tasted.filter(x => x !== n) : [...d.tasted, n]; pickerSel(); pickerRes(); }
       else if (t.dataset.fam) { ui.fam = ui.fam === t.dataset.fam ? null : t.dataset.fam; pickerRes(); }
-      else if (t.dataset.custom) { const n = I().canon(ui.q); if (!d.tasted.includes(n)) d.tasted.push(n); ui.q = ''; $('#nq', s.el).value = ''; pickerSel(); pickerRes(); }
+      else if (t.dataset.custom) { addTasted(I().parseNotes(ui.q)); ui.q = ''; $('#nq', s.el).value = ''; pickerSel(); pickerRes(); }
       else if (t.dataset.tt) { const v = +t.dataset.tt; setTotal(v); $('#t-total', s.el).value = C().fmtTime(v); haptic(6); }
       else if (t.dataset.bs) { d.timing.bloomS = +t.dataset.bs; const c = $('#b-chips .custom', s.el); if (c) c.value = ''; bloomChips(); haptic(6); }
       else if (t.dataset.is) { const id = t.dataset.is; d.issues = d.issues.includes(id) ? d.issues.filter(x => x !== id) : [...d.issues, id]; t.setAttribute('aria-pressed', d.issues.includes(id)); }
       else if (t.dataset.a === 'save') {
         if (!d.rating) { toast('Give the cup a score first.'); return; }
-        sync(); await A().saveBrew(d); isNew = false; showDx();
+        sync(); await A().saveBrew(d); await A().afterRate(d); SND().play('cup'); isNew = false; showDx();
       } else if (t.dataset.a === 'edit') { s.renderFooter(footer()); draw(); }
       else if (t.dataset.a === 'del') { await A().deleteBrewUndo(d.id); s.close(); }
     });
@@ -226,7 +237,11 @@
     s.el.addEventListener('detent', e => { const k = e.detail.key.replace('at-', ''); d.attrs[k] = e.detail.index + 1; const o = $('#ao-' + k, s.el); if (o) o.textContent = d.attrs[k]; });
     s.el.addEventListener('input', e => {
       const t = e.target;
-      if (t.id === 'nq') { ui.q = t.value; pickerRes(); }
+      if (t.id === 'nq') {
+        const f = noteFeed(t.value, e);
+        if (f) { addTasted(I().parseNotes(f.add.join('+'))); t.value = f.rest; pickerSel(); }
+        ui.q = t.value; pickerRes();
+      }
       else if (t.dataset.f) { setPath(d, t.dataset.f, t.type === 'number' ? (t.value === '' ? null : +t.value) : t.value); if (t.dataset.f === 'timing.bloomS') bloomChips(); }
       else if (t.dataset.time) { t.value = digitsToTime(t.value); const v = timeToS(t.value) || 0; setTotal(v); }
       else if (t.dataset.lap) {
@@ -238,7 +253,7 @@
   }
 
   /* ---------- quick follow-up: the few questions after a brew, on one screen ---------- */
-  const QUICK_ISSUES = ['sour', 'bitter', 'weak', 'strong', 'clogged', 'fast-drawdown'];
+  const QUICK_ISSUES = ['sour', 'bitter', 'weak', 'strong', 'clogged', 'dry-clumps'];
   const hmq = at => { const t = new Date(at); return t.getHours() + ':' + String(t.getMinutes()).padStart(2, '0'); };
   function openQuick(brew, o) {
     o = o || {};
@@ -254,26 +269,34 @@
       <section class="qsec"><div class="lbl">SCORE</div>${scoreHtml(d.rating)}</section>
       <section class="qsec"><div class="lbl">TOTAL TIME FROM YOUR SCALE</div>
         <div class="trow"><label class="tlab" for="q-total">${fp ? 'Steep finished' : d.method === 'aeropress' ? 'Press done' : 'Drawdown finished'}</label><input id="q-total" class="tinput" type="text" inputmode="numeric" autocomplete="off" placeholder="0:00" aria-label="Total time in minutes and seconds" value="${totalNow() ? C().fmtTime(totalNow()) : ''}"></div>
-        <div class="chips" id="q-chips" role="group" aria-label="Quick total times">${totalChips(d.method).map(v => html`<button type="button" class="chip" data-tt="${v}" aria-pressed="${String(totalNow() === v)}">${C().fmtTime(v)}</button>`)}</div></section>
+        <div class="chips" id="q-chips" role="group" aria-label="Quick total times">${totalChips(d.method).map(v => html`<button type="button" class="chip" data-tt="${v}" aria-pressed="${String(totalNow() === v)}">${C().fmtTime(v)}</button>`)}</div>
+        <button type="button" class="qhint" id="q-hint" data-hint="1" hidden></button></section>
       ${notes.length ? html`<section class="qsec"><div class="lbl">THE BAG’S NOTES</div><div id="q-bm">${bmRows()}</div></section>` : ''}
       <section class="qsec"><div class="lbl">ANYTHING OFF?</div><div class="chips" id="q-is">${issueChips()}</div></section>
       <section class="qsec"><label class="field"><span>One line</span><input type="text" id="q-note" maxlength="140" autocomplete="off" placeholder="Anything worth remembering" value="${d.comment}"></label></section>`;
-    const foot = html`<button class="btn primary block" data-a="save">Save</button><div class="qrow"><button class="tbtn" data-a="more">More detail</button><button class="tbtn" data-a="idk">I don’t remember</button>${fresh ? '' : html`<button class="tbtn danger" data-a="discard">Discard</button>`}</div>`;
+    const foot = html`<button class="btn primary block" data-a="save" data-quiet>Save</button><div class="qrow"><button class="tbtn" data-a="more">More detail</button><button class="tbtn" data-a="idk">I don’t remember</button>${fresh ? '' : html`<button class="tbtn danger" data-a="discard" data-quiet>Discard</button>`}</div>`;
     const s = sheet({ title: 'How was the ' + bean.name + '?', cls: 'quick', body: form(), footer: foot, onClose: () => { if (!handled && !fresh && brew.pending) A().dismissPending(brew.id); A().refresh(); } });
     const paintScore = () => { $('#r-score', s.el).outerHTML = scoreHtml(d.rating).s; };
+    /* a pour over far off its target time offers the matching issue in one tap, never pre-selected */
+    const paintHint = () => {
+      const h = $('#q-hint', s.el), t = totalNow(), fl = d.method === 'pourover' && t ? I().flowOf({ method: d.method, timing: { totalS: t }, issues: [] }) : 'ok'; if (!h) return;
+      const id = fl === 'slow' ? 'clogged' : 'fast-drawdown', on = d.issues.includes(id), name = d.brewer || (d.method === 'pourover' ? 'pour over' : mLabel(d.method));
+      h.hidden = fl === 'ok'; if (fl === 'ok') delete h.dataset.is; else h.dataset.is = id; h.setAttribute('aria-pressed', String(on));
+      h.textContent = fl === 'ok' ? '' : (fl === 'slow' ? 'Slow for a ' + name + '. ' : 'Fast for a ' + name + '. ') + (on ? (id === 'clogged' ? 'Clogged filter, marked.' : 'Fast drawdown, marked.') : (id === 'clogged' ? 'Clogged filter?' : 'Fast drawdown?'));
+    };
     const tidy = () => { d.bagMatch = Object.fromEntries(Object.entries(d.bagMatch).filter(([n, v]) => v && notes.includes(n))); d.updatedAt = Date.now(); if (!d.at) d.at = Date.now(); };
     const setTotal = v => { d.timing.totalS = v; if (fp) d.timing.steepS = v; $$('#q-chips [data-tt]', s.el).forEach(b => b.setAttribute('aria-pressed', String(+b.dataset.tt === v))); };
     const done = fn => { handled = true; s.close(); setTimeout(fn, 240); };
     s.el.addEventListener('click', async e => {
       const t = e.target.closest('button'); if (!t) return;
-      if (t.dataset.star) { const r = t.getBoundingClientRect(), i = +t.dataset.star; d.rating = e.clientX - r.left < r.width / 2 ? i - 0.5 : i; haptic(6); paintScore(); }
+      if (t.dataset.star) { const r = t.getBoundingClientRect(), i = +t.dataset.star; d.rating = e.clientX - r.left < r.width / 2 ? i - 0.5 : i; haptic(6); paintScore(); SND().play('score', d.rating); }
       else if (t.dataset.bm) { const [n, v] = t.dataset.bm.split('|'); d.bagMatch[n] = d.bagMatch[n] === v ? null : v; set($('#q-bm', s.el), bmRows()); }
-      else if (t.dataset.is) { const id = t.dataset.is; d.issues = d.issues.includes(id) ? d.issues.filter(x => x !== id) : [...d.issues, id]; t.setAttribute('aria-pressed', d.issues.includes(id)); }
+      else if (t.dataset.is) { const id = t.dataset.is; d.issues = d.issues.includes(id) ? d.issues.filter(x => x !== id) : [...d.issues, id]; t.setAttribute('aria-pressed', d.issues.includes(id)); if (t.dataset.hint) set($('#q-is', s.el), issueChips()); paintHint(); }
       else if (t.dataset.more) { more = !more; set($('#q-is', s.el), issueChips()); }
-      else if (t.dataset.tt) { const v = +t.dataset.tt; setTotal(v); $('#q-total', s.el).value = C().fmtTime(v); haptic(6); }
+      else if (t.dataset.tt) { const v = +t.dataset.tt; setTotal(v); $('#q-total', s.el).value = C().fmtTime(v); haptic(6); paintHint(); }
       else if (t.dataset.a === 'save') {
         if (!d.rating) { toast('Give the cup a score first.'); return; }
-        tidy(); d.pending = false; await A().saveBrew(d); done(() => openRate(d, false, { dx: true }));
+        tidy(); d.pending = false; await A().saveBrew(d); await A().afterRate(d); SND().play('cup'); done(() => openRate(d, false, { dx: true }));
       } else if (t.dataset.a === 'idk') {
         tidy(); d.pending = false; d.rating = null; await A().saveBrew(d); done(() => toast('Logged without a rating.'));
       } else if (t.dataset.a === 'more') { tidy(); done(() => openRate(d, true)); }
@@ -285,9 +308,10 @@
     });
     s.el.addEventListener('input', e => {
       const t = e.target;
-      if (t.id === 'q-total') { t.value = digitsToTime(t.value); setTotal(timeToS(t.value) || 0); }
+      if (t.id === 'q-total') { t.value = digitsToTime(t.value); setTotal(timeToS(t.value) || 0); paintHint(); }
       else if (t.id === 'q-note') d.comment = t.value;
     });
+    paintHint();
     return s;
   }
 
@@ -302,6 +326,40 @@
     const chipField = (key, label, list, ph) => html`<div class="field"><span>${label}</span><div class="chips" style="margin-bottom:8px" id="ch-${key}">${(d[key] || []).map(v => html`<button type="button" class="chip on" data-rm="${key}|${v}" aria-label="Remove ${v}">${v} ×</button>`)}</div><input type="text" list="dl-${key}" data-chip="${key}" placeholder="${ph}" autocomplete="off"><datalist id="dl-${key}">${list.map(v => html`<option value="${v}">`)}</datalist></div>`;
     const noteList = [...new Set([...kb.flavours.flatMap(f => f.notes), ...Object.keys(kb.noteAliases || {}).map(k => k[0].toUpperCase() + k.slice(1))])];
     const origin = () => kb.origins[d.country] || {};
+    /* single origin or blend. Blend components live in d.components; the single-origin fields are kept aside while editing a blend. */
+    const C = () => B.calc;
+    if (!Array.isArray(d.components)) d.components = [];
+    let mode = C().isBlend(d) ? 'blend' : 'single', snap = null;
+    const blank = () => ({ country: '', region: '', producer: '', station: '', process: '', varieties: [] });
+    const SINGLE_KEYS = ['country', 'region', 'producer', 'station', 'process', 'varieties', 'altitudeM'];
+    const regionsOf = c => ((kb.origins[c.country] || {}).subregions || []);
+    const compCard = (c, i) => html`<div class="ccard" data-ci="${i}"><div class="chd"><span class="lbl">COMPONENT ${i + 1}</span>${d.components.length > 2 ? html`<button type="button" class="tbtn" data-rmc="${i}" aria-label="Remove component ${i + 1}">Remove</button>` : ''}</div>
+        <div class="grid2"><label class="field"><span>Country</span><input type="text" list="dl-country" data-cf="${i}.country" value="${c.country || ''}" autocomplete="off"></label>
+          <label class="field"><span>Region</span><input type="text" list="dl-region-${i}" data-cf="${i}.region" value="${c.region || ''}" autocomplete="off"><datalist id="dl-region-${i}">${regionsOf(c).map(r => html`<option value="${r}">`)}</datalist></label></div>
+        <div class="grid2"><label class="field"><span>Process</span><select data-cf="${i}.process"><option value="">Not sure</option>${Object.keys(kb.processes).map(p => html`<option ${p === c.process ? raw('selected') : ''}>${p}</option>`)}${c.process && !kb.processes[c.process] ? html`<option selected>${c.process}</option>` : ''}</select></label>
+          <label class="field"><span>Share %, optional</span><input type="number" inputmode="numeric" min="0" max="100" data-cf="${i}.share" value="${c.share || ''}"></label></div>
+        <details class="disc sm"><summary><span class="lbl">PRODUCER, VARIETIES</span>${icon('down')}</summary><div class="grid2"><label class="field"><span>Producer</span><input type="text" data-cf="${i}.producer" value="${c.producer || ''}"></label><label class="field"><span>Farm or station</span><input type="text" data-cf="${i}.station" value="${c.station || ''}"></label></div>
+          <label class="field"><span>Varieties, comma separated</span><input type="text" data-cf="${i}.varieties" value="${(c.varieties || []).join(', ')}"></label></details></div>`;
+    const originBlock = () => (mode === 'blend'
+      ? html`<datalist id="dl-country">${Object.keys(kb.origins).map(c => html`<option value="${c}">`)}</datalist>${d.components.map(compCard)}${d.components.length < 5 ? html`<button type="button" class="btn sm" data-a="addc">${icon('plus')} Add component</button>` : ''}`
+      : html`<div class="grid2"><label class="field"><span>Country</span><input type="text" list="dl-country" data-f="country" value="${d.country || ''}"><datalist id="dl-country">${Object.keys(kb.origins).map(c => html`<option value="${c}">`)}</datalist></label>
+        <label class="field"><span>Region</span><input type="text" list="dl-region" data-f="region" value="${d.region || ''}"><datalist id="dl-region">${(origin().subregions || []).map(c => html`<option value="${c}">`)}</datalist></label></div>
+      <div class="grid2"><label class="field"><span>Producer</span><input type="text" data-f="producer" value="${d.producer || ''}"></label><label class="field"><span>Farm or washing station</span><input type="text" data-f="station" value="${d.station || ''}"></label></div>
+      ${chipField('varieties', 'Varieties', Object.keys(kb.varieties), 'Add a variety')}
+      <div class="grid2"><label class="field"><span>Process</span><select data-f="process"><option value="">Not sure</option>${Object.keys(kb.processes).map(p => html`<option ${p === d.process ? raw('selected') : ''}>${p}</option>`)}${d.process && !kb.processes[d.process] ? html`<option selected>${d.process}</option>` : ''}</select></label>
+        <label class="field"><span>Altitude (m)</span><input type="number" inputmode="numeric" data-f="altitudeM" value="${d.altitudeM || ''}"></label></div>`);
+    const setMode = m => {
+      if (m === mode) return;
+      if (m === 'blend') {
+        snap = {}; SINGLE_KEYS.forEach(k => { snap[k] = d[k]; });
+        if (d.components.length < 2) { const first = Object.assign(blank(), { country: d.country || '', region: d.region || '', producer: d.producer || '', station: d.station || '', process: d.process || '', varieties: (d.varieties || []).slice() }); d.components = [first, blank()]; }
+      } else {
+        const src = snap || d.components[0] || {}; SINGLE_KEYS.forEach(k => { if (src[k] !== undefined) d[k] = src[k]; });
+        if (!Array.isArray(d.varieties)) d.varieties = [];
+      }
+      mode = m; $$('[data-ok]', s.el).forEach(b => b.setAttribute('aria-pressed', String(b.dataset.ok === m))); redrawOrigin();
+    };
+    const redrawOrigin = () => set($('#origin-block', s.el), originBlock());
     const sgBody = () => {
       const k = kind(), sg = d.shopGrind || {};
       if (k === 'numeric') return html`<div class="grid2"><label class="field"><span>Setting</span><input type="number" inputmode="decimal" data-sg="value" value="${sg.value == null ? '' : sg.value}"></label><label class="field"><span>Grinder</span><select data-sg="grinder">${grinders.map(g => html`<option ${g.name === (sg.grinder || 'Café grinder') ? raw('selected') : ''}>${g.name}</option>`)}</select></label></div>`;
@@ -316,18 +374,15 @@
       <div class="field"><span>Roaster</span><input type="text" list="dl-roasters" data-f="roaster" value="${d.roaster || ''}" autocomplete="off"><datalist id="dl-roasters">${S.settings.roasters.map(r => html`<option value="${r.name}">`)}</datalist>
         <div class="chips scroll" style="margin-top:8px" aria-label="Your roasters">${S.settings.roasters.map(r => html`<button type="button" class="chip" data-roaster="${r.name}" title="${r.city}">${r.name}</button>`)}</div></div>
       <label class="field"><span>Coffee name</span><input type="text" data-f="name" value="${d.name || ''}" placeholder="Ethiopia Guji (washed)"></label>
-      <div class="grid2"><label class="field"><span>Country</span><input type="text" list="dl-country" data-f="country" value="${d.country || ''}"><datalist id="dl-country">${Object.keys(kb.origins).map(c => html`<option value="${c}">`)}</datalist></label>
-        <label class="field"><span>Region</span><input type="text" list="dl-region" data-f="region" value="${d.region || ''}"><datalist id="dl-region">${(origin().subregions || []).map(c => html`<option value="${c}">`)}</datalist></label></div>
-      <div class="grid2"><label class="field"><span>Producer</span><input type="text" data-f="producer" value="${d.producer || ''}"></label><label class="field"><span>Farm or washing station</span><input type="text" data-f="station" value="${d.station || ''}"></label></div>
-      ${chipField('varieties', 'Varieties', Object.keys(kb.varieties), 'Add a variety')}
-      <div class="grid2"><label class="field"><span>Process</span><select data-f="process"><option value="">Not sure</option>${Object.keys(kb.processes).map(p => html`<option ${p === d.process ? raw('selected') : ''}>${p}</option>`)}${d.process && !kb.processes[d.process] ? html`<option selected>${d.process}</option>` : ''}</select></label>
-        <label class="field"><span>Altitude (m)</span><input type="number" inputmode="numeric" data-f="altitudeM" value="${d.altitudeM || ''}"></label></div>
+      <div class="field"><span>Origin</span><div class="seg ok" role="group" aria-label="Single origin or blend">${[['single', 'Single origin'], ['blend', 'Blend']].map(([k, l]) => html`<button type="button" data-ok="${k}" aria-pressed="${String(mode === k)}">${l}</button>`)}</div></div>
+      <div id="origin-block">${originBlock()}</div>
       <div class="grid2"><label class="field"><span>Roast level</span><select data-f="roastLevel"><option value="">Not sure</option>${Object.entries(kb.roastLevels).map(([k, v]) => html`<option value="${k}" ${k === d.roastLevel ? raw('selected') : ''}>${v.label}</option>`)}</select></label>
         <label class="field"><span>Roast date</span><input type="date" data-f="roastDate" value="${d.roastDate || ''}"></label></div>
       <label class="field"><span>Opened</span><input type="date" data-f="openedDate" value="${d.openedDate || ''}"></label>
       ${chipField('bagNotes', 'Notes on the bag', noteList, 'Add a note, like peach')}
       <div class="grid3"><label class="field"><span>Weight g</span><input type="number" inputmode="numeric" data-f="weightG" value="${d.weightG || ''}"></label><label class="field"><span>Price</span><input type="number" inputmode="decimal" data-f="price" value="${d.price || ''}"></label><label class="field"><span>Bought at</span><input type="text" data-f="boughtFrom" value="${d.boughtFrom || ''}"></label></div>
       <div class="field"><span>How the café ground it</span><div class="seg" role="group" aria-label="Grind record">${[['none', 'Whole'], ['numeric', 'Setting'], ['descriptor', 'Describe'], ['shop', 'Ground for']].map(([k, l]) => html`<button type="button" data-sgk="${k}" aria-pressed="${String(kind() === k)}">${l}</button>`)}</div><div id="sg" style="margin-top:12px">${sgBody()}</div></div>
+      <label class="field"><span>Next bag note</span><textarea data-f="nextBagNote" rows="2" placeholder="Next bag: ask the café for a V60 grind">${d.nextBagNote || ''}</textarea></label>
       <label class="field"><span>Notes</span><textarea data-f="notes">${d.notes || ''}</textarea></label>`;
     function thumbs() {
       const e = $('#thumbs', s.el);
@@ -336,11 +391,19 @@
     }
     const s = sheet({ title: isNew ? 'Add a bag' : 'Edit bag', full: true, body: form(), footer: html`<button class="btn primary" data-a="save">Save bag</button>`, onClose: () => A().refresh() });
     thumbs();
-    const addChip = (key, val) => { val = key === 'bagNotes' ? I().canon(val) : val.trim(); if (!val || d[key].includes(val)) return; d[key].push(val); drawChips(key); };
-    const drawChips = key => set($('#ch-' + key, s.el), (d[key] || []).map(v => html`<button type="button" class="chip on" data-rm="${key}|${v}" aria-label="Remove ${v}">${v} ×</button>`));
+    /* notes split on + , ; & / and line breaks into separate chips, de-duplicated ignoring case, keeping the owner's wording */
+    const addChip = (key, val) => {
+      const list = key === 'bagNotes' ? I().parseNotes(val) : [val.trim()];
+      list.forEach(v => { if (v && !d[key].some(x => x.toLowerCase() === v.toLowerCase())) d[key].push(v); });
+      drawChips(key);
+    };
+    const drawChips = key => set($('#ch-' + key, s.el), html`${(d[key] || []).map(v => html`<button type="button" class="chip on" data-rm="${key}|${v}" aria-label="Remove ${v}">${v} ×</button>`)}`);
 
     s.el.addEventListener('click', async e => {
       const t = e.target.closest('button'); if (!t) return;
+      if (t.dataset.ok) { setMode(t.dataset.ok); return; }
+      if (t.dataset.rmc) { d.components.splice(+t.dataset.rmc, 1); redrawOrigin(); return; }
+      if (t.dataset.a === 'addc') { if (d.components.length < 5) { d.components.push(blank()); redrawOrigin(); } return; }
       if (t.dataset.a === 'cam') $('#f-cam', s.el).click(); else if (t.dataset.a === 'gal') $('#f-gal', s.el).click();
       else if (t.dataset.roaster) { d.roaster = t.dataset.roaster; $('[data-f=roaster]', s.el).value = d.roaster; }
       else if (t.dataset.rm) { const [k, v] = t.dataset.rm.split('|'); d[k] = d[k].filter(x => x !== v); drawChips(k); }
@@ -352,9 +415,20 @@
         $$('[data-sgk]', s.el).forEach(b => b.setAttribute('aria-pressed', b === t)); set($('#sg', s.el), sgBody());
       } else if (t.dataset.a === 'save') {
         if (!(d.name || '').trim()) { toast('Give the coffee a name first.'); return; }
+        if (mode === 'blend') {
+          const cs = d.components.map(c => ({ country: (c.country || '').trim(), region: (c.region || '').trim(), producer: (c.producer || '').trim(), station: (c.station || '').trim(), process: c.process || '', varieties: (c.varieties || []).slice(), share: num(c.share) > 0 ? num(c.share) : null }));
+          if (cs.length < 2 || cs.some(c => !c.country)) { toast('A blend needs a country for each component.'); return; }
+          cs.forEach(c => { if (c.share == null) delete c.share; });
+          const uniq = a => [...new Set(a.filter(Boolean))], procs = uniq(cs.map(c => c.process));
+          d.blend = true; d.components = cs;
+          d.country = uniq(cs.map(c => c.country)).join(' + '); d.region = uniq(cs.map(c => c.region)).join(' + ');
+          d.process = procs.length === 1 && cs.every(c => c.process) ? procs[0] : ''; d.varieties = uniq(cs.flatMap(c => c.varieties));
+          d.producer = ''; d.station = ''; d.altitudeM = null;
+        } else { delete d.blend; delete d.components; }
         ['altitudeM', 'weightG', 'price'].forEach(k => { d[k] = num(d[k]); });
         if (d.shopGrind && d.shopGrind.kind === 'numeric') d.shopGrind.value = num(d.shopGrind.value);
         d.updatedAt = Date.now(); d.roaster = (d.roaster || '').trim();
+        d.nextBagNote = (d.nextBagNote || '').trim(); if (!d.nextBagNote) { delete d.nextBagNote; delete d.nextBagAuto; } else if (bean && d.nextBagNote !== (bean.nextBagNote || '')) delete d.nextBagAuto;
         await A().saveBean(d, pending.map(p => p.rec), removed);
         pending.forEach(p => URL.revokeObjectURL(p.url)); pending = [];
         toast('Saved.'); s.close();
@@ -365,13 +439,16 @@
       if (t.type === 'file') {
         for (const f of t.files) { try { const rec = await B.db.makePhoto(f, d.id); const url = URL.createObjectURL(rec.dither); s.scope.urls.push(url); pending.push({ rec, url }); } catch (err) { toast('That photo could not be read.'); } }
         t.value = ''; thumbs();
-      } else if (t.dataset.chip) { t.value.split(',').forEach(v => addChip(t.dataset.chip, v)); t.value = ''; }
+      } else if (t.dataset.chip) { (t.dataset.chip === 'bagNotes' ? [t.value] : t.value.split(',')).forEach(v => addChip(t.dataset.chip, v)); t.value = ''; }
+      else if (t.dataset.cf && /\.country$/.test(t.dataset.cf)) { const i = +t.dataset.cf.split('.')[0]; set($('#dl-region-' + i, s.el), html`${regionsOf(d.components[i]).map(r => html`<option value="${r}">`)}`); }
       else if (t.dataset.f === 'country') { set($('#dl-region', s.el), html`${(origin().subregions || []).map(c => html`<option value="${c}">`)}`); }
     });
-    s.el.addEventListener('keydown', e => { if (e.target.dataset.chip && (e.key === 'Enter' || e.key === ',')) { e.preventDefault(); e.target.value.split(',').forEach(v => addChip(e.target.dataset.chip, v)); e.target.value = ''; } });
+    s.el.addEventListener('keydown', e => { if (e.target.dataset.chip && (e.key === 'Enter' || e.key === ',')) { e.preventDefault(); (e.target.dataset.chip === 'bagNotes' ? [e.target.value] : e.target.value.split(',')).forEach(v => addChip(e.target.dataset.chip, v)); e.target.value = ''; } });
     s.el.addEventListener('input', e => {
       const t = e.target;
-      if (t.dataset.f) d[t.dataset.f] = t.value;
+      if (t.dataset.chip === 'bagNotes') { const f = noteFeed(t.value, e); if (f) { f.add.forEach(v => addChip('bagNotes', v)); t.value = f.rest; } }
+      else if (t.dataset.f) d[t.dataset.f] = t.value;
+      else if (t.dataset.cf) { const [i, k] = t.dataset.cf.split('.'), c = d.components[+i]; if (c) c[k] = k === 'varieties' ? t.value.split(',').map(x => x.trim()).filter(Boolean) : t.value; }
       else if (t.dataset.sg) { d.shopGrind[t.dataset.sg] = t.value; }
     });
   }

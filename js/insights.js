@@ -46,18 +46,23 @@
     return { beans: r.beans, brews: bs, sample: r.sample, bean: id => map.get(id), rated: rated(bs), prior: mean(rated(bs).map(b => b.rating)) || 3.5 };
   }
 
-  /* shrunk-mean leaderboard: one cup at five stars should not beat ten cups at 4.5.
-     keyFn returns a key, a list of keys, or {key, w} entries. A blend cup counts toward every component, weighted by its share. */
+  /* A bag's coffee score: the mean of its best half of rated cups (at least 1, at most its top 3). Early dial-in cups do not count against the coffee. */
+  const bagCoffee = rs => { const v = rs.slice().sort((a, b) => b - a), k = Math.min(3, Math.max(1, Math.ceil(v.length / 2))); return mean(v.slice(0, k)); };
+  /* Leaderboard of coffees. Each bag counts once, at its coffee score, credited to every key by share (a blend counts toward each component).
+     Shrunk toward the overall cup average with confidence capped at 3 cups per bag. n is cups, mean is the plain cup average, coffee the unshrunk bag score. */
   function board(c, keyFn) {
+    const bags = new Map();
+    c.rated.forEach(b => { const e = bags.get(b.beanId) || []; e.push(b); bags.set(b.beanId, e); });
     const groups = new Map();
-    c.rated.forEach(b => {
-      const bean = c.bean(b.beanId); if (!bean) return;
+    bags.forEach((cs, id) => {
+      const bean = c.bean(id); if (!bean) return;
       const per = new Map();
-      [].concat(keyFn(bean, b) || []).forEach(k => { const e = typeof k === 'object' && k ? k : { key: k, w: 1 }; if (e.key) per.set(e.key, (per.get(e.key) || 0) + (e.w == null ? 1 : e.w)); });
-      per.forEach((w, key) => { if (!groups.has(key)) groups.set(key, []); groups.get(key).push({ r: b.rating, w, blend: C().isBlend(bean) }); });
+      [].concat(keyFn(bean, cs[0]) || []).forEach(k => { const e = typeof k === 'object' && k ? k : { key: k, w: 1 }; if (e.key) per.set(e.key, (per.get(e.key) || 0) + (e.w == null ? 1 : e.w)); });
+      const rs = cs.map(b => b.rating);
+      per.forEach((w, key) => { if (!groups.has(key)) groups.set(key, []); groups.get(key).push({ w, n: rs.length, sum: sum(rs), coffee: bagCoffee(rs), blend: C().isBlend(bean) }); });
     });
-    return [...groups].map(([key, v]) => { const sw = sum(v.map(x => x.w)), m = sum(v.map(x => x.r * x.w)) / sw;
-      return { key, n: v.length, sw, mean: m, score: (sum(v.map(x => x.r * x.w)) + c.prior * 3) / (sw + 3), blend: v.some(x => x.blend), thin: v.length < 3 || sw < 2 }; })
+    return [...groups].map(([key, v]) => { const sw = sum(v.map(x => x.w * x.n)), cw = sum(v.map(x => x.w * Math.min(x.n, 3))), cs = sum(v.map(x => x.w * Math.min(x.n, 3) * x.coffee));
+      return { key, n: sum(v.map(x => x.n)), sw, mean: sum(v.map(x => x.w * x.sum)) / sw, coffee: cs / cw, score: (cs + c.prior * 3) / (cw + 3), blend: v.some(x => x.blend), thin: sum(v.map(x => x.n)) < 3 || sw < 2 }; })
       /* a thinly sampled item (under 3 cups, or under 2 cups' worth of share) is listed after every well-sampled one, however high it scores */
       .sort((a, b) => (a.thin ? 1 : 0) - (b.thin ? 1 : 0) || b.score - a.score || b.n - a.n);
   }
@@ -627,11 +632,21 @@
     const conf = n >= 12 && nb2 >= 3 ? 'firm' : n >= 6 && nb2 >= 2 ? 'fair' : 'early';
     const out = { n, bags: nb, conf, confLabel: conf === 'early' ? 'early read' : conf, need: Math.max(0, 4 - n), ready: n >= 4, strength: null, attrs: [], families: [], subs: [], notes: [], origins: [], processes: [], roasts: [], roasters: [], sentence: '', guide: [], less: '', top: [] };
     if (!n) return out;
-    const rows = cs.map((b, i) => ({ b, w: Math.pow(0.5, (n - 1 - i) / PHALF), r: b.rating, bean: beanOf(b.beanId) })), prior = wmean(rows, x => x.r); out.prior = prior;
-    const sorted = rows.map(x => x.r).sort((a, b) => a - b), thr = Math.max(quantile(sorted, 0.6), sorted[sorted.length - 1] >= 4 ? 4 : 0), top = rows.filter(x => x.r >= thr); out.top = top.map(x => x.b.id); const topIds = new Set(out.top);
-    /* a group of weighted entries: shrunk mean, lift over the overall average, raw mean by share, cups, and how many bags they came from */
-    const grp = ents => { const sw = ents.reduce((s, e) => s + e.w, 0), m = (ents.reduce((s, e) => s + e.w * e.r, 0) + prior * 3) / (sw + 3), sh = ents.reduce((s, e) => s + e.sh, 0); const tp = ents.filter(e => e.top); return { mean: m, lift: m - prior, n: ents.length, avg: ents.reduce((s, e) => s + e.sh * e.r, 0) / sh, bags: new Set(ents.map(e => e.bag)).size, topN: tp.length, topW: tp.reduce((s, e) => s + e.sh, 0) }; };
-    const collect = fn => { const m = new Map(); rows.forEach(x => { const per = new Map(); fn(x).forEach(([k, wt]) => { if (k) per.set(k, (per.get(k) || 0) + wt); }); per.forEach((wt, k) => { const e = m.get(k) || []; e.push({ w: x.w * wt, r: x.r, sh: wt, bag: x.b.beanId, top: topIds.has(x.b.id) }); m.set(k, e); }); }); return [...m].map(([key, e]) => Object.assign({ key }, grp(e))).sort((a, b) => b.lift - a.lift || b.n - a.n); };
+    const rows = cs.map((b, i) => ({ b, w: Math.pow(0.5, (n - 1 - i) / PHALF), r: b.rating, bean: beanOf(b.beanId) }));
+    const sorted = rows.map(x => x.r).sort((a, b) => a - b), thr = Math.max(quantile(sorted, 0.6), sorted[sorted.length - 1] >= 4 ? 4 : 0), top = rows.filter(x => x.r >= thr); out.top = top.map(x => x.b.id);
+    /* Coffee-level preferences: each bag counts once, at the mean of its best half of cups (1 to 3 cups), so early dial-in cups do not count against the coffee.
+       Its tasted notes are those of the same best cups. Brewing questions (strength, attributes) stay cup-level above. */
+    const byBag = new Map(); cs.forEach(b => (byBag.get(b.beanId) || byBag.set(b.beanId, []).get(b.beanId)).push(b));
+    const rank = { found: 3, faint: 2, missed: 1 };
+    const bagRows = [...byBag].map(([id, list]) => { const best = list.slice().sort((a, b) => b.rating - a.rating || b.at - a.at).slice(0, Math.min(3, Math.max(1, Math.ceil(list.length / 2)))), bm = {};
+      best.forEach(b => Object.entries(b.bagMatch || {}).forEach(([k, v]) => { if (!bm[k] || (rank[v] || 0) > rank[bm[k]]) bm[k] = v; }));
+      return { id, n: list.length, r: mean(best.map(b => b.rating)), wt: Math.min(list.length, 3), bean: beanOf(id), b: { tasted: [...new Set(best.flatMap(b => b.tasted || []))], bagMatch: bm } }; }).filter(x => x.bean);
+    const prior = bagRows.length ? sum(bagRows.map(x => x.wt * x.r)) / sum(bagRows.map(x => x.wt)) : wmean(rows, x => x.r); out.prior = prior;
+    const bsorted = bagRows.map(x => x.r).sort((a, b) => a - b), bthr = bsorted.length ? (bsorted[bsorted.length - 1] >= 4 ? 4 : quantile(bsorted, 0.6)) : 0, topBags = new Set(bagRows.filter(x => x.r >= bthr).map(x => x.id));
+    const topMean = topBags.size ? mean(bagRows.filter(x => topBags.has(x.id)).map(x => x.r)) : 0;
+    /* a group of entries (one per bag): shrunk mean, lift over the average, coffee mean by share, cups, bags */
+    const grp = ents => { const sw = ents.reduce((s, e) => s + e.w, 0), m = (ents.reduce((s, e) => s + e.w * e.r, 0) + prior * 3) / (sw + 3), sh = ents.reduce((s, e) => s + e.sh, 0); const tp = ents.filter(e => e.top); return { mean: m, lift: m - prior, n: ents.reduce((s, e) => s + e.cups, 0), avg: ents.reduce((s, e) => s + e.sh * e.r, 0) / sh, bags: ents.length, topN: tp.reduce((s, e) => s + e.cups, 0), topW: tp.reduce((s, e) => s + e.sh, 0) }; };
+    const collect = fn => { const m = new Map(); bagRows.forEach(x => { const per = new Map(); fn(x).forEach(([k, wt]) => { if (k) per.set(k, (per.get(k) || 0) + wt); }); per.forEach((wt, k) => { const e = m.get(k) || []; e.push({ w: x.wt * wt, r: x.r, sh: wt, cups: x.n, top: topBags.has(x.id) }); m.set(k, e); }); }); return [...m].map(([key, e]) => Object.assign({ key }, grp(e))).sort((a, b) => b.lift - a.lift || b.n - a.n); };
     /* strength: the ratio band of the top pour overs, shrunk toward the 1:16.7 house ratio */
     const po = rows.filter(x => x.b.method === 'pourover' && (x.b.ratio || x.b.waterG / x.b.doseG)), rat = x => x.b.ratio || x.b.waterG / x.b.doseG;
     if (po.length >= 3) {
@@ -656,7 +671,7 @@
     const rlab = k => (KB().roastLevels[k] || { label: k }).label;
     /* the sentence: what he scores highest, in plain words */
     /* "liked": present in at least 2 of his top-scoring cups and not scoring clearly below his average. Ordered by how much of his best cups it fills. */
-    const good = a => a.filter(e => e.topN >= 2 && e.lift > -0.3).sort((x, y) => y.topW - x.topW || y.lift - x.lift), topMean = top.length ? wmean(top, x => x.r) : 0, tp = good(out.processes)[0], to = good(out.origins)[0], tr = good(out.roasts)[0];
+    const good = a => a.filter(e => e.topN >= 2 && e.lift > -0.3).sort((x, y) => y.topW - x.topW || y.lift - x.lift), tp = good(out.processes)[0], to = good(out.origins)[0], tr = good(out.roasts)[0];
     const liked = (good(out.subs).length ? good(out.subs) : good(out.families)).slice(0, 2), isFam = !good(out.subs).length;
     const lw = liked.map(e => (isFam ? FAM_WORD[e.key] || lc(e.key) : SUB_WORD[e.key] || lc(e.key)));
     const strong = out.strength ? out.strength.word + ' (around 1:' + (out.strength.around % 1 ? out.strength.around.toFixed(1) : out.strength.around) + ')' : '';
@@ -771,5 +786,5 @@
     return out;
   }
 
-  B.insights = { real, defectOf, roastSignals, roastCheck, dialSteps, recipeKey, tossLine, MIN_N, mean, r1, quantile, shrink, canon, familyOf, noteLabel, parseNotes, flowOf, bagProfile, bagAdvice, nextAdvice, evidence, cupVars, ctx, overview, favourites, topNotes, leaders, sweetSpots, freshnessCurve, issueStats, noteAccuracy, palate, discovery, bestRecipe, statsFor, hasOrigin, hasProcess, beanStats, diagnose, roasterNote, mapPoint, tastedSet, list, lc, mLabel, total };
+  B.insights = { bagCoffee, real, defectOf, roastSignals, roastCheck, dialSteps, recipeKey, tossLine, MIN_N, mean, r1, quantile, shrink, canon, familyOf, noteLabel, parseNotes, flowOf, bagProfile, bagAdvice, nextAdvice, evidence, cupVars, ctx, overview, favourites, topNotes, leaders, sweetSpots, freshnessCurve, issueStats, noteAccuracy, palate, discovery, bestRecipe, statsFor, hasOrigin, hasProcess, beanStats, diagnose, roasterNote, mapPoint, tastedSet, list, lc, mLabel, total };
 })();

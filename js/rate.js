@@ -204,7 +204,7 @@
         ${dx.roast && dx.roast.length ? html`<div class="lbl">ROAST OR FRESHNESS, NOT BREW</div><ul class="tight roastsig">${dx.roast.map(r => html`<li>${r.line}</li>`)}</ul>` : ''}
         <div class="lbl">NEXT TIME</div><div class="one"><span class="lbl">Change this one thing</span><p>${first}</p></div>${more.length ? html`<ul class="tight">${more.map(r => html`<li>${r}</li>`)}</ul>` : ''}${adv && adv.basis ? html`<p class="small muted basis">${adv.basis}</p>` : ''}
         ${bn ? html`<div class="lbl">THE BAG VS YOUR CUP</div><div class="chips">${bn.found.map(n => html`<span class="chip f on static"><i class="${U.pat(U.notePat(n))}"></i>${n} · found</span>`)}${bn.faint.map(n => html`<span class="chip f static faintc"><i class="${U.pat(U.notePat(n))}"></i>${n} · faint</span>`)}${bn.missed.map(n => html`<span class="chip f static missc"><i class="${U.pat(U.notePat(n))}"></i>${n} · missed</span>`)}</div><p>${bn.text}</p>` : ''}
-        <p class="muted small">Saved to your journal. A guide, not a verdict: your palate gets the last word.</p></div>`);
+        <p class="muted small">Saved to your journal. A guide, not a verdict: your taste gets the last word.</p></div>`);
       s.body.scrollTop = 0;
       s.renderFooter(html`<button class="btn" data-a="edit">Edit cup</button><button class="btn primary" data-close>Done</button>`);
     }

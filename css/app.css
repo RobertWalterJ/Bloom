@@ -546,3 +546,25 @@ ul.tight { margin: 0 0 12px; padding-left: 1.1em; } ul.tight li { margin: 4px 0;
 .suitl { display: block; margin-top: 4px; } .pickrow .endtag[data-info] { display: inline-flex; align-items: center; gap: 6px; background: var(--ink); color: var(--bg); cursor: pointer; } .pickrow .endtag[data-info] i { font-style: normal; width: 12px; height: 12px; line-height: 10px; text-align: center; border: 1px solid currentColor; border-radius: 50%; font-size: 9px; }
 .suitw { display: block; margin-top: 6px; color: var(--ink-2); font-size: 13px; line-height: 1.35; } .suitw[hidden] { display: none; }
 .basis { margin-top: 2px; }
+.bnote { margin: 6px 0 0; font: 500 13px/1.35 var(--display); color: var(--ink-2); }
+.qbloom { margin-top: 8px; } .qbloom .chip { font-size: 13px; padding: 0 10px; }
+.sheet.quick .chips { gap: 6px; } .sheet.quick .chip { height: 32px; font-size: 14px; padding: 0 10px; } .sheet.quick .qbloom { margin-top: 6px; } .sheet.quick .qbloom .chip { font-size: 12.5px; padding: 0 8px; }
+.sheet.quick header h2 { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; } .sheet.quick .bmrow { min-height: 42px; } .sheet.quick .tri button { min-height: 36px; } .sheet.quick .score .cups button { height: 44px; } .sheet.quick .tinput, .sheet.quick .trow { min-height: 44px; } .sheet.quick .qsec { margin-top: 10px; }
+.sheet.quick .qsec .field > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.sheet.quick .bmrow { min-height: 38px; } .sheet.quick .tri button { min-height: 34px; } .sheet.quick .score .cups button { height: 40px; } .sheet.quick .qsec { margin-top: 8px; } .sheet.quick .qhint { margin-top: 4px; }
+.sheet.quick .qsec { margin-top: 6px; }
+.adj.pal { min-height: 34px; margin-top: 4px; } .adj.pal .adjt .lbl { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); } .adj.pal .adjs { font-size: 13.5px; }
+.adj.pal { min-height: 30px; padding-top: 2px; padding-bottom: 2px; }
+.bnote { margin: 2px 0 0; font-size: 12.5px; line-height: 1.2; }
+.rcard { padding-bottom: 6px; } .rhdr { min-height: 38px; } .sched { margin-top: 6px; } .send { padding-top: 6px; } .grind { margin-top: 4px; } .bnote { margin-top: 0; line-height: 1.15; }
+.sheet.quick footer { padding-top: 6px; } .sheet.quick .body { padding-bottom: 8px; }
+
+/* insights: honesty pass (early reads, confidence, buying guide, roast signals) */
+.isub { text-align: center; margin: 0 auto 10px; max-width: 34ch; font-size: 15px; color: var(--ink-2); }
+.lbl.conf { margin: -4px 0 12px; color: var(--ink-3); }
+.rank.thin .rn, .lrow2.thin .rn { color: var(--ink-3); }
+.looks { display: grid; margin-bottom: 8px; } .look { display: grid; grid-template-columns: 92px 1fr; gap: 12px; align-items: baseline; padding: 12px 0; border-top: 1px solid var(--rule); } .look:first-child { border-top: 0; } .look .lt2 { font: 500 15px/1.4 var(--display); min-width: 0; }
+.takeaway.less { color: var(--ink-2); margin-top: 4px; }
+.sigs { display: grid; gap: 10px; margin: 8px 0; } .sig { margin: 0; display: grid; gap: 2px; font-size: 15px; line-height: 1.4; } .sig b { font-weight: 700; } .sig .lbl { color: var(--ink-3); }
+.roastsig { border-left: 3px solid var(--ink); padding-left: 12px; margin-left: 0; list-style: none; }
+.ranks + .small, .lrows + .small { margin-top: 12px; } .rt .lbl, .lt .lbl { line-height: 1.35; } .rank, .lrow2 { padding: 6px 0; }

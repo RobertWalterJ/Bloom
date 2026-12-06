@@ -7,7 +7,9 @@
   const round = (v, d = 0) => Math.round(v * 10 ** d) / 10 ** d;
 
   /* the knowledge base file is fixed, so its one unclear label is made clear here at load: "Dry clumps" is what the bloom failing to cover the bed looks like */
-  try { const di = KB() && KB().issues && KB().issues.find(i => i.id === 'dry-clumps'); if (di) di.label = 'Bloom didn\'t cover the bed'; } catch (e) { /* ignore */ }
+  try { const di = KB() && KB().issues && KB().issues.find(i => i.id === 'dry-clumps'); if (di) di.label = 'Bloom didn\'t cover the bed';
+    const gi = KB() && KB().issues && KB().issues.find(i => i.id === 'gassy'); if (gi) gi.label = 'Lots of gas';
+    if (KB() && KB().issues && !KB().issues.some(i => i.id === 'flat-bloom')) KB().issues.push({ id: 'flat-bloom', label: 'Barely bloomed', group: 'flow', direction: 'freshness', causes: ['Coffee is old and has little gas left', 'Roasted a long time ago or stored open', 'Water too cool to wake the bed'], fixes: ['Keep the bloom short, about 30 seconds', 'Use fresher coffee when you can', 'Brew a little hotter to make up for it'] }); } catch (e) { /* ignore */ }
 
   /* KB values may be a number, a "lo to hi" string or a [lo, hi] pair; always give back one number */
   function n(v, fallback) {
@@ -98,7 +100,17 @@
     if (g > cap) { const c5 = Math.floor(cap / 5) * 5; g = c5 >= lo ? c5 : Math.floor(cap); }
     return Math.max(g, lo);
   }
-  const bloomText = g => 'Pour ' + g + ' g, enough to wet every ground. Swirl firmly (or stir) so no dry pockets remain.';
+  /* how: 'swirl' (default), 'settle' (swirl firmly, then let it settle: lots of gas) or 'stir' (gas and dry pockets together) */
+  const bloomText = (g, how) => 'Pour ' + g + ' g, enough to wet every ground. ' + (how === 'settle' ? 'Swirl firmly, then let it settle.' : how === 'stir' ? 'Stir so no dry pockets remain, then let it settle.' : 'Swirl firmly (or stir) so no dry pockets remain.');
+  /* the roast-age prior, before any report from the cup: fresh coffee holds CO2 that repels water, so it wants more water, a longer wait and firmer agitation;
+     old coffee has little gas and needs a short bloom. Unknown roast date: the plain default. */
+  function bloomPrior(bean, at) {
+    const d = bean && bean.roastDate ? daysBetween(bean.roastDate, at || Date.now()) : null, base = { mult: BLOOM_DEFAULT, bloomS: 45, how: 'swirl', line: '', days: d, kind: 'default' };
+    if (d == null || d < 0) return base;
+    if (d < 7) return Object.assign(base, { mult: 3.5, bloomS: 60, how: 'settle', kind: 'fresh', line: 'Very fresh: expect a lively bloom.' });
+    if (d > 30) return Object.assign(base, { bloomS: 35, kind: 'old', line: 'Little gas left, so a short bloom is enough.' });
+    return base;
+  }
 
   function solve({ method, ml, mode, ratio, bloomMult }) {
     let dose;
@@ -115,7 +127,7 @@
   const LAPN = ['First', 'Second', 'Third'];
   function pourSteps(dose, water, o) {
     const n = Math.max(2, Math.min(4, +o.pours || 3)), bs = Math.round(o.bloomS || 45), bloom = bloomWater(dose, water, { method: 'pourover', mult: o.bloomMult }), sw = o.swirl || 'none';
-    const out = [{ label: 'Bloom', atS: 0, toG: bloom, note: bloomText(bloom), lap: 'Bloom ended' }];
+    const out = [{ label: 'Bloom', atS: 0, toG: bloom, note: bloomText(bloom, o.bloomHow), lap: 'Bloom ended' }];
     const k = n - 1, gap = n === 2 ? 0 : 25, cum = n === 2 ? [water] : n === 3 ? [Math.round(water * 0.6), water] : [Math.round(water * 0.4), Math.round(water * 0.7), water];
     let at = bs;
     cum.forEach((g, i) => {
@@ -127,8 +139,9 @@
     out.push({ label: 'Drawdown', atS: at, toG: null, note: o.endText ? o.endText + '.' : 'Aim to be done between 3:00 and 3:30.', lap: 'Drawdown done' });
     return out;
   }
+  const customPlan = o => !!(o && ((o.pours && o.pours !== 3) || (o.swirl && o.swirl !== 'standard')));
   function recipe(method, dose, water, o) {
-    const bloom = bloomWater(dose, water, { method: 'pourover', mult: o && o.bloomMult }), p1 = Math.max(bloom, Math.round(water * 0.6));
+    const bloom = bloomWater(dose, water, { method: 'pourover', mult: o && o.bloomMult }), p1 = Math.max(bloom, Math.round(water * 0.6)), bs = Math.round((o && o.bloomS) || 45);
     if (method === 'frenchpress') return [
       { label: 'Add all the water', atS: 0, toG: water, note: 'Pour evenly, wet every ground, lid on without plunging.' },
       { label: 'Break the crust', atS: 240, toG: water, note: 'Stir gently, then skim the foam and floating grounds.', lap: 'Crust broken' },
@@ -141,14 +154,15 @@
       { label: 'Swirl', atS: 120, toG: water, note: 'A gentle swirl settles the bed.', lap: 'Swirled' },
       { label: 'Press gently', atS: 150, toG: null, note: 'Take about 30 seconds. Stop at the hiss.', lap: 'Pressed' }
     ];
-    if (method === 'pourover' && o && o.pours && o.pours !== 3) return pourSteps(dose, water, o);
+    // Any plan that changes the pours or the swirl is built by pourSteps, so a removed swirl never comes back in the table or the timer.
+    if (method === 'pourover' && customPlan(o)) return pourSteps(dose, water, o);
     return [
-      { label: 'Bloom', atS: 0, toG: bloom, note: bloomText(bloom), lap: 'Bloom ended' },
-      { label: 'Swirl and wait', atS: 30, toG: bloom, note: 'Let the gas escape.' },
-      { label: 'First pour', atS: 45, toG: p1, note: 'Slow circles, centre outward, to ' + p1 + ' g by 1:15.', lap: 'First pour done' },
-      { label: 'Second pour', atS: 75, toG: water, note: 'Finish the water by 1:45.', lap: 'Second pour done' },
-      { label: 'Swirl and drain', atS: 105, toG: water, note: 'A gentle swirl levels the bed.' },
-      { label: 'Drawdown', atS: 150, toG: null, note: 'Aim to be done between 3:00 and 3:30.', lap: 'Drawdown done' }
+      { label: 'Bloom', atS: 0, toG: bloom, note: bloomText(bloom, o && o.bloomHow), lap: 'Bloom ended' },
+      { label: 'Swirl and wait', atS: Math.max(10, bs - 15), toG: bloom, note: 'Let the gas escape.' },
+      { label: 'First pour', atS: bs, toG: p1, note: 'Slow circles, centre outward, to ' + p1 + ' g by ' + fmtTime(bs + 30) + '.', lap: 'First pour done' },
+      { label: 'Second pour', atS: bs + 30, toG: water, note: 'Finish the water by ' + fmtTime(bs + 60) + '.', lap: 'Second pour done' },
+      { label: 'Swirl and drain', atS: bs + 60, toG: water, note: 'A gentle swirl levels the bed.' },
+      { label: 'Drawdown', atS: bs + 105, toG: null, note: 'Aim to be done between 3:00 and 3:30.', lap: 'Drawdown done' }
     ];
   }
   /* the schedule as a table for the Brew screen: one row per pour (or step) with the amount added, the running total on the scale and the wait
@@ -156,7 +170,7 @@
   function schedule(method, dose, water, o) {
     const st = recipe(method, dose, water, o);
     if (method === 'pourover') {
-      const custom = o && o.pours && o.pours !== 3, p = st.filter(x => x.toG != null && (x.label === 'Bloom' || x.label === 'First pour' || x.label === 'Second pour' || /^Pour \d$/.test(x.label)))
+      const custom = customPlan(o), p = st.filter(x => x.toG != null && (x.label === 'Bloom' || x.label === 'First pour' || x.label === 'Second pour' || /^Pour \d$/.test(x.label)))
         .map(x => ({ label: x.label === 'First pour' ? 'Pour 2' : x.label === 'Second pour' ? 'Pour 3' : x.label, atS: x.atS, to: x.toG }));
       const rows = p.map((r, i) => ({ label: r.label, atS: r.atS, addG: r.to - (i ? p[i - 1].to : 0), toG: r.to, waitS: p[i + 1] ? p[i + 1].atS - r.atS : null, after: p[i + 1] ? '' : custom && (o.swirl || 'none') === 'none' ? 'no swirl' : 'swirl' }));
       const [lo, hi] = [180, 210];
@@ -321,10 +335,12 @@
   const mkRatio = (d, base) => { const to = clamp(round(base.ratio + d, 1), 13, 19), dd = round(to - base.ratio, 1);
     return { k: 'ratio', v: to, d: dd, rule: 'ratio', label: '1:' + to.toFixed(1), say: 'Try 1:' + to.toFixed(1) + (dd > 0 ? ' for a lighter cup.' : ' for a stronger cup.'), why: 'Strength is a ratio choice. This changes it without touching extraction.' }; };
   /* a bloom multiple of the dose, 2.5 to 4. The grams come from bloomWater() on the brew itself, so this says the multiple, not a weight. */
-  const mkBloom = (mult, why) => { mult = clamp(round(mult, 1), BLOOM_MIN, BLOOM_MAX); const up = mult > BLOOM_DEFAULT;
-    return { k: 'bloom', v: mult, rule: up ? 'bloom+' : 'bloom-', label: mult + ' x bloom', say: up ? 'Bloom with ' + mult + ' times the coffee weight in water, and swirl firmly.' : 'Trim the bloom to ' + mult + ' times the coffee weight, and swirl firmly.',
+  const mkBloom = (mult, why, x) => { x = x || {}; mult = clamp(round(mult, 1), BLOOM_MIN, BLOOM_MAX); const up = mult > BLOOM_DEFAULT, bs = x.bloomS || null, how = x.how || 'swirl';
+    const tail = how === 'stir' ? ', stir, then let it settle.' : how === 'settle' ? ', swirl firmly, then let it settle.' : ', and swirl firmly.', secs = bs && bs !== 45 ? ' for ' + bs + ' seconds' : '';
+    return { k: 'bloom', v: mult, bloomS: bs, how, rule: x.rule || (up ? 'bloom+' : 'bloom-'), label: mult + ' x bloom' + (bs && bs !== 45 ? ' · ' + bs + ' s' : ''),
+      say: (x.flat ? 'Keep the bloom at ' + mult + ' times the coffee weight' + secs + ', and swirl firmly.' : up ? 'Bloom with ' + mult + ' times the coffee weight in water' + secs + tail.replace(/^, and /, ', and ') : 'Trim the bloom to ' + mult + ' times the coffee weight' + secs + ', and swirl firmly.').replace(/\.\.$/, '.'),
       why: why || (up ? 'Dry pockets mean part of the bed was never wetted. More bloom water wets every ground, and a firm swirl finishes the job.' : 'The bed was covered and the cup ran slow. A smaller bloom can reduce filter clogging, so this goes to the least that still wets every ground.') }; };
-  const rebuild = (a, base) => (a.k === 'pours' ? mkPours(a.v, a.bloomS || 45, a.swirl || 'none') : a.k === 'temp' ? mkTemp(a.d, base) : a.k === 'ratio' ? mkRatio(a.d, base) : a.k === 'bloom' ? mkBloom(a.v) : null);
+  const rebuild = (a, base) => (a.k === 'pours' ? mkPours(a.v, a.bloomS || 45, a.swirl || 'none') : a.k === 'temp' ? mkTemp(a.d, base) : a.k === 'ratio' ? mkRatio(a.d, base) : a.k === 'bloom' ? mkBloom(a.v, undefined, { bloomS: a.bloomS, how: a.how, rule: a.rule, flat: a.flat }) : null);
 
   /* the rules behind each kind of change, in plain words, for the Why sheet */
   const RULES = {
@@ -337,16 +353,24 @@
     ratio: { title: 'Strength is a ratio choice', text: 'Strong or weak is about how much coffee is in the water, not how well it was extracted. Changing the ratio changes strength and leaves extraction nearly alone, so it is the clean fix for a cup that tastes balanced but too intense or too faint.' },
     'bloom+': { title: 'The bloom has to wet every ground', text: 'Common guidance is two to three times the coffee weight in the bloom, enough to saturate all the grounds, with a swirl or stir. If dry clumps survived, go bigger: 3.5 times, up to 4. A dry pocket does not extract, which makes the cup sour and uneven.' },
     'bloom-': { title: 'A smaller bloom can ease clogging', text: 'Barista Hustle notes a smaller bloom can reduce filter clogging. The floor is 2.5 times the coffee weight, with a firm swirl, because a bloom that leaves dry pockets is worse than a slow drawdown.' },
+    gas: { title: 'Lots of gas needs more water and more time', text: 'Fresh coffee carries a lot of CO2, and the gas repels water. A vigorous bloom needs more water, a longer wait and firmer agitation before the whole bed is saturated, so the bloom goes up by half a dose and waits 60 seconds. Swirl firmly, then let it settle. If dry clumps showed up too, stir instead of swirling.' },
+    flat: { title: 'A flat bloom needs only a short one', text: 'Older coffee has little gas left, so it barely rises. It still needs 2.5 to 3 times the dose to wet every ground, but a long wait does nothing, so the bloom shortens to about 30 seconds. If the bag is well past a month off roast, the coffee itself is losing freshness, and hotter water makes up some of it.' },
+    fresh: { title: 'Roast age sets the bloom', text: 'Under a week off roast the coffee is gassy: 3.5 times the dose and 60 seconds. From a week to a month the plain 3 times and 45 seconds work. Past a month there is little gas, so 3 times and a short 35 seconds are enough. A cup you report as gassy or flat overrides this.' },
     tempTo: { title: 'Your own cups set the temperature', text: 'Cups brewed near this temperature scored higher than the others, so the recipe moves toward it. It is a pattern in your cups, not a law, and it is worth one more try before it sticks.' },
     palate: { title: 'Set to your usual strength', text: 'New bags start from a standard ratio. Your best cups landed near this strength, so the ratio moves a little toward it, never more than 0.7 either way. Tap Use the standard ratio to undo it.' }
   };
 
   /* the bloom lever from a bag's profile: bigger after dry clumps, smaller (never under 2.5 x) when the bed was covered and the cup ran slow */
-  function bloomLever(p) {
+  function bloomLever(p, bean) {
     const bl = p.bloom; if (!bl) return null;
-    if (bl.dry) { const to = clamp(Math.max(BLOOM_DEFAULT, bl.lastMult || BLOOM_DEFAULT) + 0.5, 3.5, BLOOM_MAX);
-      return mkBloom(to, 'Your last cup of this bag had dry clumps, so the bloom did not cover the bed. ' + (to >= BLOOM_MAX ? 'This is the biggest bloom, 4 times the coffee.' : 'Give it ' + to + ' times the coffee weight, and swirl firmly.')); }
-    if (bl.hold && !(p.flow === 'slow')) return mkBloom(bl.hold, 'The bigger bloom fixed the dry pockets, so it stays.');
+    const pr = bloomPrior(bean, Date.now()), base = Math.max(BLOOM_DEFAULT, Math.round((bl.lastMult || pr.mult) * 2) / 2);
+    if (bl.dry || bl.gassy) {
+      const to = clamp(base + 0.5, bl.dry ? 3.5 : 3.5, BLOOM_MAX), how = bl.dry && bl.gassy ? 'stir' : bl.gassy ? 'settle' : 'swirl', bs = bl.gassy ? 60 : (bl.lastBloomS || pr.bloomS);
+      const why = (bl.dry ? 'Your last cup of this bag had dry clumps, so the bloom did not cover the bed. ' : '') + (bl.gassy ? 'It also showed lots of gas: the CO2 repels water, so give it more water, 60 seconds, and ' + (how === 'stir' ? 'a stir, then let it settle. ' : 'a firm swirl, then let it settle. ') : '') + (to >= BLOOM_MAX ? 'This is the biggest bloom, 4 times the coffee.' : 'Give it ' + to + ' times the coffee weight.');
+      return mkBloom(to, why.trim(), { bloomS: bs, how, rule: bl.gassy ? 'gas' : 'bloom+' });
+    }
+    if (bl.flat) return mkBloom(clamp(bl.lastMult || pr.mult, 2.5, 3), 'Your last cup barely bloomed, so there is little gas to wait out. Keep enough water to wet every ground and cut the wait to 30 seconds.', { bloomS: 30, rule: 'flat', flat: true });
+    if (bl.hold) return mkBloom(bl.hold.mult, 'What you changed in the bloom worked, so it stays.', { bloomS: bl.hold.bloomS, how: bl.hold.how, rule: bl.hold.rule });
     return null;
   }
 
@@ -370,7 +394,7 @@
         case 'even': add(mkPours(big ? 3 : 2, 45, 'gentle'), sg); add(mkBloom(Math.max(3.5, (p.bloom && p.bloom.lastMult) || 0), 'Uneven extraction often starts with a bloom that missed part of the bed. A bigger bloom and a firm swirl wet every ground.'), sg); break;
         case 'ratio': if (!base.ratioLocked) add(mkRatio(sg.d, base), sg); break;
         case 'tempTo': { const d = clamp(Math.round(sg.v) - base.tempC, -4, 4); if (d) add(mkTemp(d, base, 'Cups near ' + Math.round(sg.v) + ' °C scored higher than the others.'), sg); break; }
-        case 'bloom': if (sg.v !== BLOOM_DEFAULT) add(mkBloom(sg.v), sg); break;
+        case 'bloom': if ((sg.v || BLOOM_DEFAULT) !== BLOOM_DEFAULT || sg.s) add(mkBloom(sg.v || BLOOM_DEFAULT, undefined, { bloomS: sg.s }), sg); break;
         default: break;
       }
     });
@@ -378,8 +402,11 @@
   }
   function leverList(p, base, bean) {
     const t = p.taste, out = [], over = (t.bitter ? 1 : 0) + (t.strong ? 1 : 0) + (t.verdict === 'over' || t.verdict === 'uneven' ? 1 : 0), light = bean && (bean.roastLevel === 'light' || bean.roastLevel === 'medium-light');
-    const bl = bloomLever(p), dry = bl && p.bloom.dry, ev = evLevers(p, base, bean);
+    const bl = bloomLever(p, bean), dry = bl && (p.bloom.dry || p.bloom.gassy), ev = evLevers(p, base, bean), age = bean && bean.roastDate ? daysBetween(bean.roastDate, Date.now()) : null, oldFlat = p.bloom && p.bloom.flat && !dry && age != null && age > 30;
+    /* a bloom report with nothing else wrong is one change on its own */
+    if (bl && p.bloom.reported && p.flow === 'ok' && !t.sour && !t.bitter && !t.strong && !t.weak && !oldFlat) return [bl];
     if (ev && ev.length) { const rest = ev.filter(l => l.k !== 'bloom' || !bl); return (bl ? [bl] : []).concat(rest); }
+    if (oldFlat) { out.push({ k: 'fresh', advice: true, rule: 'flat', label: 'freshness', say: 'This bag is ' + age + ' days off roast and losing freshness, so a flat bloom is expected.', why: 'Coffee loses its gas as it ages. Use it up soon, and brew a little hotter to make up for it.' }); if (t.sour) { const l = mkTemp(2, base, 'A flat bloom on old coffee with a sour cup means too little got out, so hotter water comes first.'); if (l.d) out.unshift(l); } }
     if (bl && dry) out.push(bl);
     if (p.flow === 'slow') {
       if (!p.fixed) out.push({ k: 'grind', advice: true, label: 'grind', say: 'Grind a notch coarser.', why: 'It ran slow, and you set the grind yourself.' });
@@ -395,8 +422,8 @@
     if (d) { const l = mkTemp(d, base, why || undefined); if (l.d) out.push(l); }
     if (!base.ratioLocked && (t.strong || t.weak)) { const l = mkRatio(t.strong ? 0.8 : -0.7, base); if (l.d) out.push(l); }
     /* a slow cup with the bed covered: the smallest bloom that still wets every ground, with a firm swirl (a smaller bloom can reduce clogging) */
-    if (p.flow === 'slow' && !bl && p.bloom && !p.bloom.dryRecent && !p.bloom.dry) out.push(mkBloom(2.5));
-    return out;
+    if (p.flow === 'slow' && !bl && p.bloom && !p.bloom.dryRecent && !p.bloom.dry && !p.bloom.flat) out.push(mkBloom(2.5));
+    return out.filter((l, i) => out.findIndex(o => o.k === l.k) === i);
   }
   /* "Next bag: ask the café for ...", when the café's grind limited what the recipe could fix */
   function nextBagNote(p, bean, brewer) {
@@ -435,7 +462,7 @@
       if (same) dd = { likelyS: lastT, lastS: lastT, text: 'Drawdown about ' + fmtTime(lastT) + ' last time' };
       else { const likely = r5(lastT * (pours.v >= 4 ? 1.15 : 0.85)); dd = { likelyS: likely, lastS: lastT, text: 'Drawdown likely about ' + fmtTime(likely) + ' (last: ' + fmtTime(lastT) + ')' }; }
     }
-    const opts = pours || bloom ? { pours: pours ? pours.v : undefined, bloomS: pours ? pours.bloomS : undefined, swirl: pours ? pours.swirl : undefined, endText: dd ? dd.text : '', bloomMult: bloom ? bloom.v : undefined } : null;
+    const opts = pours || bloom ? { pours: pours ? pours.v : undefined, bloomS: bloom && bloom.bloomS ? bloom.bloomS : pours ? pours.bloomS : undefined, swirl: pours ? pours.swirl : undefined, endText: dd ? dd.text : '', bloomMult: bloom ? bloom.v : undefined, bloomHow: bloom ? bloom.how : undefined } : null;
     const split = (p.flow === 'slow' || (p.evid && p.evid.splitFlag)) && /v60/i.test(base.brewer || 'V60') && base.waterG > 400 ? base.waterG + ' g is a lot for one V60 cone. Brew two batches of about ' + Math.round(base.waterG / 2) + ' g, or step up to a larger 03 cone.' : null;
     const nb = nextBagNote(p, bean, base.brewer);
     const bits = []; if (p.flow === 'slow') bits.push('ran slow'); else if (p.flow === 'fast') bits.push('ran fast');
@@ -443,12 +470,12 @@
     const headline = mode === 'repeat' ? 'Repeating your best cup of this bag' + (p.best ? ' (' + p.best.rating + ').' : '.') : 'The last cup ' + (bits.length ? bits.join(' and ') : 'was close') + '. ' + (mode === 'kept' ? 'Keeping what helped.' : 'Here is what changes.');
     const changes = picked.map(l => ({ k: l.k, role: l.role, label: l.label, say: l.say, rule: l.rule || '', ev: l.ev || '', evConf: l.evConf || '', why: l.role === 'repeat' ? 'It is the recipe that gave your best cup.' : l.role === 'kept' ? 'It helped last time, so it stays. ' + l.why : l.why, advice: !!l.advice }));
     if (split) changes.push({ k: 'split', role: 'advice', say: split, why: 'A big slow bed is the hardest thing for a V60 to drain.', advice: true });
-    return { variant: 'adjusted', mode, headline, changes, adjustments: recs.map(l => { const o = { k: l.k, v: l.v }; if (l.d != null) o.d = l.d; if (l.k === 'pours') { o.bloomS = l.bloomS; o.swirl = l.swirl; } return o; }),
+    return { variant: 'adjusted', mode, headline, changes, adjustments: recs.map(l => { const o = { k: l.k, v: l.v }; if (l.d != null) o.d = l.d; if (l.k === 'pours') { o.bloomS = l.bloomS; o.swirl = l.swirl; } if (l.k === 'bloom') { o.bloomS = l.bloomS; o.how = l.how; o.rule = l.rule; o.flat = l.flat || undefined; } return o; }),
       opts, ratio: ratioNew, tempC, summary: [pours && pours.label, bloom && bloom.label, ratio && ratio.label, temp && temp.label].filter(Boolean).join(' · '), drawdown: dd, splitBatch: split, nextBagNote: nb, evidence: p.evidence || '', basis: p.evid && p.evid.use ? 'cups' : 'single', conflict: !!(p.evid && p.evid.conflict && p.evid.use), outcome: p.outcomeText ? { text: p.outcomeText, improved: p.outcome && p.outcome.improved } : null };
   }
 
   B.calc = { origins, isBlend, originText, regionText, parseBlend, beanGrind, n, round, clamp, fmtTime, parseTime, daysBetween, grinderByName, clicksToIndex, indexToClicks, stepClicks, nearestDescriptor, descriptorIndex, shopIndex, shopKey,
-    bloomWater, bloomText, RULES,
+    bloomWater, bloomText, bloomPrior, RULES,
     normGrind, askStep, shopText, isCafe, ratioFor, tempFor, retained, solve, recipe, schedule, targetTotal, freshness, suggestGrind,
     hasNoteSep, splitNotes, noteCanon, standardBase, adapt, nextBagNote, leverNoun };
 })();

@@ -183,13 +183,19 @@
     if (method === 'pourover' && draft.ratio == null && palOn() && !hist && !palOffFor(bean && bean.id)) {
       const pal = palNow();
       if (pal.ready && pal.strength) {
-        const d = Math.max(-0.7, Math.min(0.7, Math.round((pal.strength.ratio - stdRatio) * 10) / 10));
+        const d = Math.max(-0.7, Math.min(0.7, Math.round((pal.strength.around - stdRatio) * 10) / 10));
         if (Math.abs(d) >= 0.2) { pn = { from: stdRatio, to: Math.round((stdRatio + d) * 10) / 10, pref: pal.strength.around, n: pal.strength.n, band: pal.strength.band }; ratio = pn.to; sol = C().solve({ method, ml: draft.ml, mode, ratio }); }
       }
     }
+    /* roast age sets the bloom before any report from this bag: fresh coffee gets more water and a longer wait, old coffee a short one (see calc.bloomPrior) */
+    let bnote = '';
+    if (method === 'pourover') {
+      const pr = C().bloomPrior(bean, Date.now());
+      if (pr.kind !== 'default') { bnote = pr.line; if (!opts || opts.bloomMult == null) opts = Object.assign({}, opts || {}, { bloomMult: pr.mult, bloomS: opts && opts.pours ? opts.bloomS : pr.bloomS, bloomHow: pr.how }); }
+    }
     if (opts && opts.bloomMult != null) sol.bloomG = C().bloomWater(sol.doseG, sol.waterG, { method, mult: opts.bloomMult });
     return Object.assign(sol, { bean, method, mode, tempC, grind: C().suggestGrind({ bean, method, brews: state.brews, settings: s }), steps: C().recipe(method, sol.doseG, sol.waterG, opts),
-      schedule: C().schedule(method, sol.doseG, sol.waterG, opts), defaultRatio: pn ? pn.to : C().ratioFor(method, roast, s), adapt: ad, adaptOn: on, pourOpts: opts, palate: pn });
+      schedule: C().schedule(method, sol.doseG, sol.waterG, opts), defaultRatio: pn ? pn.to : C().ratioFor(method, roast, s), adapt: ad, adaptOn: on, pourOpts: opts, palate: pn, bnote });
   }
 
   /* pending brews: saved the moment Brewing now is tapped, rated later. Local flags (bloom:pdismiss) remember what has been dismissed:
@@ -229,7 +235,7 @@
     ${o.adapt && !ro ? adjLine(o.adapt, o.adaptOn, o.beanName) : o.palate && !ro ? palLine(o.palate) : ''}
     <div class="rtop"><div class="dosew"><span class="lbl">DOSE</span><div class="dose"><span class="doto" id="b-dose" aria-label="${o.doseG.toFixed(1)} grams of coffee">${o.doseG.toFixed(1)}</span><span class="unit lbl">G</span></div></div>
       <div class="rmeta data"><span id="b-water">WATER ${o.waterG} G</span>${ro ? html`<span>1:${(+o.ratio).toFixed(1)}</span>` : html`<button class="rchip" id="b-ratio" data-act="ratio-sheet" aria-label="Ratio 1 to ${(+o.ratio).toFixed(1)}. Change strength">1:${(+o.ratio).toFixed(1)}${icon('down')}</button>`}<span>${o.tempC} °C</span></div></div>
-    ${schedHtml(o.schedule, o.method)}${o.grindText ? html`<p class="grind">${o.grindText}</p>` : ''}`;
+    ${schedHtml(o.schedule, o.method)}${o.bnote && !ro ? html`<p class="bnote">${o.bnote}</p>` : ''}${o.grindText ? html`<p class="grind">${o.grindText}</p>` : ''}`;
 
   const scaleFirst = () => state.settings.timeOnScale !== false;
   /* keep screen on holds a Wake Lock only while Brew is showing */
@@ -281,7 +287,7 @@
     $$('[data-act=vol-set]').forEach(b => b.setAttribute('aria-pressed', pr(+b.dataset.v === draft.ml)));
     let grindText = p.bean && p.bean.shopGrind ? 'Ground at the café: ' + C().shopText(p.bean.shopGrind).replace(/^for /, 'for ') + '.' : g.reason;
     if (g.ask) grindText += ' ' + g.ask; else if (g.source !== 'shop' && g.clicks != null) grindText += ' ' + g.clicks + ' ' + (g.grinder.unit === 'clicks' ? 'clicks' : 'on the dial') + ' at home.';
-    set($('#b-card'), rcard({ method: p.method, brewer: draft.brewer, doseG: p.doseG, waterG: p.waterG, ratio: p.ratio, tempC: p.tempC, schedule: p.schedule, grindText, adapt: p.adapt, adaptOn: p.adaptOn, palate: p.palate, beanName: p.bean ? p.bean.name.replace(/\s*\(.*\)\s*$/, '') : '' }, false));
+    set($('#b-card'), rcard({ method: p.method, brewer: draft.brewer, doseG: p.doseG, waterG: p.waterG, ratio: p.ratio, tempC: p.tempC, schedule: p.schedule, grindText, adapt: p.adapt, adaptOn: p.adaptOn, palate: p.palate, bnote: p.bnote, beanName: p.bean ? p.bean.name.replace(/\s*\(.*\)\s*$/, '') : '' }, false));
     saveDraft();
   }
   function newBrew(p) {
@@ -289,7 +295,7 @@
     if (grind.index == null && p.grind.clicks != null && grind.source === 'home') { grind.setting = p.grind.clicks; grind.index = p.grind.index; }
     return { id: db.uid(), beanId: p.bean ? p.bean.id : '', at: Date.now(), method: p.method, brewer: draft.brewer, targetMl: draft.ml, volumeMode: p.mode, ratio: p.ratio, doseG: p.doseG, waterG: p.waterG, tempC: p.tempC,
       grind, timing: { bloomWaterG: p.bloomG, bloomS: 0, laps: [], totalS: 0, steepS: 0 }, rating: null, attrs: {}, tasted: [], bagMatch: {}, issues: [], comment: '',
-      variant: p.adaptOn ? 'adjusted' : 'standard', adjustments: p.adaptOn ? structuredClone(p.adapt.adjustments) : [], pourPlan: p.pourOpts ? { pours: p.pourOpts.pours, bloomS: p.pourOpts.bloomS, swirl: p.pourOpts.swirl, endText: p.pourOpts.endText || '', bloomMult: p.pourOpts.bloomMult } : null };
+      variant: p.adaptOn ? 'adjusted' : 'standard', adjustments: p.adaptOn ? structuredClone(p.adapt.adjustments) : [], pourPlan: p.pourOpts ? { pours: p.pourOpts.pours, bloomS: p.pourOpts.bloomS, swirl: p.pourOpts.swirl, endText: p.pourOpts.endText || '', bloomMult: p.pourOpts.bloomMult, bloomHow: p.pourOpts.bloomHow } : null };
   }
   /* the one active bag that best fits the palate gets a small tag and a reason on tap or long-press; the list order never changes */
   function suitsBag() {

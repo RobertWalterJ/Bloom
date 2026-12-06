@@ -558,3 +558,13 @@ ul.tight { margin: 0 0 12px; padding-left: 1.1em; } ul.tight li { margin: 4px 0;
 .bnote { margin: 2px 0 0; font-size: 12.5px; line-height: 1.2; }
 .rcard { padding-bottom: 6px; } .rhdr { min-height: 38px; } .sched { margin-top: 6px; } .send { padding-top: 6px; } .grind { margin-top: 4px; } .bnote { margin-top: 0; line-height: 1.15; }
 .sheet.quick footer { padding-top: 6px; } .sheet.quick .body { padding-bottom: 8px; }
+
+/* insights: honesty pass (early reads, confidence, buying guide, roast signals) */
+.isub { text-align: center; margin: 0 auto 10px; max-width: 34ch; font-size: 15px; color: var(--ink-2); }
+.lbl.conf { margin: -4px 0 12px; color: var(--ink-3); }
+.rank.thin .rn, .lrow2.thin .rn { color: var(--ink-3); }
+.looks { display: grid; margin-bottom: 8px; } .look { display: grid; grid-template-columns: 92px 1fr; gap: 12px; align-items: baseline; padding: 12px 0; border-top: 1px solid var(--rule); } .look:first-child { border-top: 0; } .look .lt2 { font: 500 15px/1.4 var(--display); min-width: 0; }
+.takeaway.less { color: var(--ink-2); margin-top: 4px; }
+.sigs { display: grid; gap: 10px; margin: 8px 0; } .sig { margin: 0; display: grid; gap: 2px; font-size: 15px; line-height: 1.4; } .sig b { font-weight: 700; } .sig .lbl { color: var(--ink-3); }
+.roastsig { border-left: 3px solid var(--ink); padding-left: 12px; margin-left: 0; list-style: none; }
+.ranks + .small, .lrows + .small { margin-top: 12px; } .rt .lbl, .lt .lbl { line-height: 1.35; } .rank, .lrow2 { padding: 6px 0; }

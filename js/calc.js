@@ -139,6 +139,7 @@
     out.push({ label: 'Drawdown', atS: at, toG: null, note: o.endText ? o.endText + '.' : 'Aim to be done between 3:00 and 3:30.', lap: 'Drawdown done' });
     return out;
   }
+  const customPlan = o => !!(o && ((o.pours && o.pours !== 3) || (o.swirl && o.swirl !== 'standard')));
   function recipe(method, dose, water, o) {
     const bloom = bloomWater(dose, water, { method: 'pourover', mult: o && o.bloomMult }), p1 = Math.max(bloom, Math.round(water * 0.6)), bs = Math.round((o && o.bloomS) || 45);
     if (method === 'frenchpress') return [
@@ -153,7 +154,8 @@
       { label: 'Swirl', atS: 120, toG: water, note: 'A gentle swirl settles the bed.', lap: 'Swirled' },
       { label: 'Press gently', atS: 150, toG: null, note: 'Take about 30 seconds. Stop at the hiss.', lap: 'Pressed' }
     ];
-    if (method === 'pourover' && o && o.pours && o.pours !== 3) return pourSteps(dose, water, o);
+    // Any plan that changes the pours or the swirl is built by pourSteps, so a removed swirl never comes back in the table or the timer.
+    if (method === 'pourover' && customPlan(o)) return pourSteps(dose, water, o);
     return [
       { label: 'Bloom', atS: 0, toG: bloom, note: bloomText(bloom, o && o.bloomHow), lap: 'Bloom ended' },
       { label: 'Swirl and wait', atS: Math.max(10, bs - 15), toG: bloom, note: 'Let the gas escape.' },
@@ -168,7 +170,7 @@
   function schedule(method, dose, water, o) {
     const st = recipe(method, dose, water, o);
     if (method === 'pourover') {
-      const custom = o && o.pours && o.pours !== 3, p = st.filter(x => x.toG != null && (x.label === 'Bloom' || x.label === 'First pour' || x.label === 'Second pour' || /^Pour \d$/.test(x.label)))
+      const custom = customPlan(o), p = st.filter(x => x.toG != null && (x.label === 'Bloom' || x.label === 'First pour' || x.label === 'Second pour' || /^Pour \d$/.test(x.label)))
         .map(x => ({ label: x.label === 'First pour' ? 'Pour 2' : x.label === 'Second pour' ? 'Pour 3' : x.label, atS: x.atS, to: x.toG }));
       const rows = p.map((r, i) => ({ label: r.label, atS: r.atS, addG: r.to - (i ? p[i - 1].to : 0), toG: r.to, waitS: p[i + 1] ? p[i + 1].atS - r.atS : null, after: p[i + 1] ? '' : custom && (o.swirl || 'none') === 'none' ? 'no swirl' : 'swirl' }));
       const [lo, hi] = [180, 210];

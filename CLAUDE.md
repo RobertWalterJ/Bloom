@@ -16,7 +16,7 @@ This app shares `https://robertwalterj.github.io/` with all of Robert's other ap
 
 ## Design
 
-`DESIGN.md` is binding (tokens, type, components, copy voice, the section 7 duotone amendment and the mug illustration in section 8). Read it before touching any UI. In short: two tones (cream and ink, inverted in dark) plus one signal red used rarely; flavour families and bag identities are 1-bit patterns (`.pat .pN` in `ui.js`), always with a text label; bag photos are Atkinson-dithered masks stored in the photo record (`dither`, `ditherFull`) and shown in fixed print tones; radius is 4 px; Doto (never below 32 px, always `ROND` 100), Space Grotesk and Space Mono are self-hosted in `fonts/` and precached by `sw.js` (shell cache `bloom-shell-v14`, no Google Fonts).
+`DESIGN.md` is binding (tokens, type, components, copy voice, the section 7 duotone amendment and the mug illustration in section 8). Read it before touching any UI. In short: two tones (cream and ink, inverted in dark) plus one signal red used rarely; flavour families and bag identities are 1-bit patterns (`.pat .pN` in `ui.js`), always with a text label; bag photos are Atkinson-dithered masks stored in the photo record (`dither`, `ditherFull`) and shown in fixed print tones; radius is 4 px; Doto (never below 32 px, always `ROND` 100), Space Grotesk and Space Mono are self-hosted in `fonts/` and precached by `sw.js` (shell cache `bloom-shell-v15`, no Google Fonts).
 
 ## Core loop (owner's priority)
 

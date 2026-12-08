@@ -141,6 +141,12 @@
   async function pull() {
     const touched = {};
     let since = (cfg() || {}).since || 0;
+    // The cursor lives in localStorage and the notebook in IndexedDB, and a browser can clear one without the other.
+    // If this device holds no real bags or cups but the cursor says it has pulled before, pull everything again.
+    if (since > 0) {
+      const [beans, brews] = await Promise.all([db.all('beans'), db.all('brews')]);
+      if (!beans.some(b => !b.sample) && !brews.some(b => !b.sample)) { since = 0; save({ since: 0 }); }
+    }
     for (let guard = 0; guard < 500; guard++) {
       const r = await jpost('/sync', { since, changes: [] });
       for (const c of r.changes || []) await applyChange(c, touched);
@@ -242,5 +248,6 @@
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && isConnected() && Date.now() - lastStart > 15000) quiet(); });
   setTimeout(() => { if (isConnected()) quiet(); }, 1500);
 
-  B.sync = { config: cfg, isConnected, status, statusLine, connect, link, disconnect, syncNow, poke, linkUrl, fetchPhoto, normUrl, WORDS };
+  async function restoreAll() { save({ since: 0 }); return syncNow(); }
+  B.sync = { restoreAll, config: cfg, isConnected, status, statusLine, connect, link, disconnect, syncNow, poke, linkUrl, fetchPhoto, normUrl, WORDS };
 })();

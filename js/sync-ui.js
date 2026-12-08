@@ -32,7 +32,7 @@
     return html`<section class="sec" id="sync-sec"><div class="lbl">SYNC</div>
       <div class="syncstat" id="sync-status" role="status">${sy.statusLine()}</div>
       <p class="small muted syncurl">${sy.config().url.replace(/^https?:\/\//, '')}</p>
-      <div class="stack"><button class="btn block" data-act="sync-now">Sync now</button>
+      <div class="stack"><button class="btn block" data-act="sync-now">Sync now</button><button class="btn block" data-act="sync-restore">Restore everything from server</button>
         <button class="btn block" data-act="sync-link">Link another device</button>
         <button class="tbtn danger" data-act="sync-off">Disconnect this device</button></div>
       <p class="small muted">Disconnecting keeps everything on this device. The server keeps its copy.</p></section>`;
@@ -65,6 +65,7 @@
       catch (e) { say(e.message || 'Could not connect.'); el.disabled = false; el.textContent = 'Connect'; if (S().isConnected()) rerender(); return; }
       rerender();
     },
+    'sync-restore': async el => { el.disabled = true; try { await S().restoreAll(); toast('Restored from your server.'); } catch (e) { toast(e.message); } el.disabled = false; refreshStatus(); },
     'sync-now': async el => { el.disabled = true; try { await S().syncNow(); toast('Synced.'); } catch (e) { toast(e.message); } el.disabled = false; refreshStatus(); },
     'sync-link': () => linkSheet(),
     'sync-off': async () => {

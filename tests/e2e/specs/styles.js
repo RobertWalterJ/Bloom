@@ -15,7 +15,7 @@ module.exports = async L => {
   });
   const styled = d => { d.beans.forEach(b => { b.style = b.id[0] === 's' ? 'specialty' : 'everyday'; }); return d; };
   const onBrew = id => ({ last: { beanId: id, method: 'pourover', brewer: '', ml: 300, ratio: null } });
-  const sec = async (page, title) => { const s = page.locator('.isec', { has: page.locator('.ibar', { hasText: title }) }); return (await s.count()) ? s.first().innerText() : ''; };
+  const sec = async (page, title) => { await L.unfold(page); const s = page.locator('.isec, .iblock', { has: page.locator('.ibar', { hasText: title }) }); return (await s.count()) ? s.first().innerText() : ''; };
 
   await check('suggestion: house roasters, price per gram, origin detail and roast', async () => {
     const { page } = await app();
@@ -67,7 +67,7 @@ module.exports = async L => {
   await check('custom style: added in Settings, picked on the bag page, removed again', async () => {
     const { page } = await app({ seed: styled(two()), hash: '#/settings' });
     await page.click('#more-d summary'); await page.fill('#st-name', 'Decaf'); await page.click('[data-act=style-add]'); await settle(page);
-    has(await text(page, '#set-styles'), 'Decaf'); await go(page, '#/bean/e1'); await page.click('.stylepick [data-style=c-decaf]'); await settle(page);
+    has(await text(page, '#set-styles'), 'Decaf'); await go(page, '#/bean/e1'); await L.unfold(page); await page.click('.stylepick [data-style=c-decaf]'); await settle(page);
     eq((await all(page, 'beans')).find(b => b.id === 'e1').style, 'c-decaf');
     await go(page, '#/settings'); await page.click('[data-act=style-del]'); await settle(page);
     await go(page, '#/bean/e1'); eq(await page.locator('.stylepick [aria-pressed=true]').innerText(), 'Everyday');
@@ -76,7 +76,7 @@ module.exports = async L => {
     const { page } = await app({ hash: '#/shelf' });
     await page.click('[data-act=add-bag] >> nth=0'); const on = () => page.locator('#f-style [aria-pressed=true]').innerText();
     eq(await on(), 'Specialty');
-    await page.fill('[data-f=roaster]', 'Corner Mart'); eq(await on(), 'Everyday');
+    await L.unfold(page); await page.fill('[data-f=roaster]', 'Corner Mart'); eq(await on(), 'Everyday');
     await page.fill('[data-f=weightG]', '340'); await page.fill('[data-f=price]', '24'); eq(await on(), 'Specialty');
     await page.click('#f-style [data-style=everyday]'); await page.fill('[data-f=price]', '30'); eq(await on(), 'Everyday');
     await page.fill('[data-f=name]', 'House Blend'); await page.click('.sheet [data-a=save]'); await settle(page, 600);
@@ -108,7 +108,7 @@ module.exports = async L => {
     const few = await app({ seed: { beans: [bag], brews: [...mk(2, 1, 3, 'a'), ...mk(4, 0, 4, 'b')] }, hash: '#/insights' });
     lacks(await text(few.page), 'WHAT COSTS YOU MOST');
     const enough = await app({ seed: { beans: [bag], brews: [...mk(3, 1, 3, 'a'), ...mk(4, 0, 4, 'b')] }, hash: '#/insights' });
-    has(await sec(enough.page, 'WHAT YOU LIKE'), 'Too strong costs you about 1.0 points (3 cups, against 4 just right)');
+    has(await sec(enough.page, 'WHAT COSTS YOU MOST'), 'Too strong costs you about 1.0 points (3 cups, against 4 just right)');
   });
   const advice = async (c, o = {}) => {
     const a = await app({ seed: { beans: [spec('s1', Object.assign({ style: 'specialty' }, o))], brews: c.map((x, i) => brew('s1', Object.assign({ ago: c.length - i }, x))) } });
@@ -137,7 +137,7 @@ module.exports = async L => {
   await check('the style and custom styles are part of what syncs', async () => {
     const { page } = await app({ seed: styled(two()), hash: '#/bean/e1' });
     await page.evaluate(() => Bloom.db.ls.set('sync', { url: 'http://localhost:1', key: 'k'.repeat(32) }));
-    await page.click('.stylepick [data-style=specialty]'); await settle(page);
+    await L.unfold(page); await page.click('.stylepick [data-style=specialty]'); await settle(page);
     const out = await page.evaluate(async () => (await Bloom.db.outboxAll()).map(e => e.store + ':' + e.id));
     assert(out.includes('beans:e1'), out.join());
     await page.evaluate(() => Bloom.db.settings.set({ styles: [{ id: 'c-decaf', name: 'Decaf' }] })); await settle(page);
@@ -156,10 +156,10 @@ module.exports = async L => {
       const snap = async (n, o) => { await settle(page, 450); await page.screenshot(Object.assign({ path: path.join(dir, n + '__400-' + theme + '.png') }, o)); };
       await snap('brew');
       await go(page, '#/insights');
-      for (const st of ['specialty', 'everyday', 'all']) { await page.locator('.styleswitch [data-v=' + st + ']').first().click(); await settle(page); await page.locator('.isec', { has: page.locator('.ibar', { hasText: 'WHAT YOU LIKE' }) }).screenshot({ path: path.join(dir, 'like-' + st + '__400-' + theme + '.png') }); }
+      for (const st of ['specialty', 'everyday', 'all']) { await page.locator('.styleswitch [data-v=' + st + ']').first().click(); await settle(page); await page.locator('.iblock', { has: page.locator('.ibar', { hasText: 'WHAT YOU LIKE' }) }).screenshot({ path: path.join(dir, 'like-' + st + '__400-' + theme + '.png') }); }
       await go(page, '#/'); await page.click('#b-banner [data-act=rate-now]'); await snap('quick-closed');
       await page.click('.sheet [data-jartoggle]'); await snap('quick-open'); await page.click('.sheet [data-jartoggle]'); await back(page);
-      await go(page, '#/bean/e1'); await page.locator('.stylepick').scrollIntoViewIfNeeded(); await snap('bag-page');
+      await go(page, '#/bean/e1'); await L.unfold(page); await page.locator('.stylepick').scrollIntoViewIfNeeded(); await snap('bag-page');
       await page.click('[data-act=bean-edit] >> nth=-1'); await settle(page); await page.locator('#f-style').evaluate(e => e.scrollIntoView({ block: 'center' })); await snap('bag-form'); await back(page);
       await go(page, '#/settings'); await page.click('#more-d summary'); await page.locator('#set-styles').scrollIntoViewIfNeeded(); await snap('settings-styles');
       await a.ctx.close();

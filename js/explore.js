@@ -8,8 +8,10 @@
   const r1 = v => (Math.round(v * 10) / 10).toFixed(1);
   const bean0 = (c, id) => c.bean(id);
 
-  /* an Insights section: inverse title bar with a double rule, then the body */
-  const isec = (num, title, body, cls = '') => html`<section class="isec ${cls}"><header class="ibar inv"><span class="lbl">${num} / ${title}</span></header><div class="ibody">${body}</div></section>`;
+  /* an Insights section is one compact row (title and a few words of what is inside) that opens in place */
+  const isec = (num, id, title, peek, body) => html`<details class="isec" data-sec="${id}" id="sec-${id}" ${A().ui.insights.secs[id] ? raw('open') : ''}><summary class="ibar"><span class="lbl"><i class="inum">${num}</i> ${title}</span><span class="peek">${peek}</span>${icon('down')}</summary><div class="ibody">${body}</div></details>`;
+  /* methodology sits behind one small link */
+  const how = (...text) => html`<details class="how"><summary>How this works</summary>${text.filter(Boolean).map(t => html`<p class="small muted">${t}</p>`)}</details>`;
   const unlockMeter = (n, need) => U.dotRow(I().MIN_N, i => (i < I().MIN_N - need ? 'on' : 'off'), (I().MIN_N - need) + ' of ' + I().MIN_N + ' cups logged', { r: 3.6, cls: 'unlock' });
   const locked = (n, total, what) => html`<div class="locked"><span class="data">${what ? n + ' more rated pour over ' + (n === 1 ? 'cup' : 'cups') + ' ' + what : 'Brew ' + n + ' more ' + (n === 1 ? 'cup' : 'cups') + ' to unlock'}</span>${total ? U.dotRow(total, i => (i < total - n ? 'on' : 'off'), (total - n) + ' of ' + total + ' cups rated', { r: 3.6, cls: 'unlock' }) : unlockMeter(I().MIN_N, n)}</div>`;
 
@@ -62,13 +64,13 @@
     const summary = trend + (trend ? ' ' : '') + cupsW(ov.cups) + ' rated across ' + bagsW(ov.bags) + '.' + (ov.most ? ' ' + ov.most.bean.name + ' is the one you keep coming back to (' + cupsW(ov.most.n) + ').' : '');
     const topLine = ov.topBag && !(ov.most && ov.topBag.bean.id === ov.most.bean.id) ? (ov.topBag.n === 1 ? 'Your highest-rated cup so far was ' + ov.topBag.bean.name + ' (1 cup).' : 'Your highest-rated cup so far came from ' + ov.topBag.bean.name + ' (' + ov.topBag.n + ' cups rated).') : '';
 
-    const hero = html`<section class="ihero"><div class="rings">${U.ring({ value: ov.avg ? ov.avg / 5 : 0, text: ov.avg ? r1(ov.avg) : '-', label: 'Avg cup', red: true, aria: 'Average cup ' + (ov.avg ? r1(ov.avg) + ' out of 5, over ' + cupsW(ov.cups) : 'not rated yet') })}${U.ring({ value: ov.max ? ov.max / 5 : 0, text: ov.max ? r1(ov.max) : '-', label: 'Top cup', aria: 'Highest cup ' + (ov.max ? r1(ov.max) + ' out of 5' : 'not rated yet') })}${U.ring({ value: dialled != null ? dialled / 100 : 0, text: dialled != null ? String(dialled) : '-', unit: dialled != null ? '%' : '', label: 'Scored 4+', aria: 'Scored 4 or above: ' + (dialled != null ? dialled + ' per cent of your last ' + last10.length + ' rated cups' : 'no cups yet') })}</div>
-      <p class="isum">${summary}</p>${topLine ? html`<p class="isub">${topLine}</p>` : ''}<p class="lbl center">${ov.cups} RATED ${ov.cups === 1 ? 'CUP' : 'CUPS'} · SCORED 4+ IN ${last10.filter(b => b.rating >= 4).length} OF THE LAST ${last10.length}</p>${perStyle ? html`<p class="lbl center perstyle">AVERAGE BY STYLE · ${perStyle.toUpperCase()}</p>` : ''}${ov.streak > 1 ? html`<p class="lbl center">${ov.streak} DAYS IN A ROW</p>` : ''}</section>`;
+    const hero = html`<div class="ihero"><div class="rings">${U.ring({ value: ov.avg ? ov.avg / 5 : 0, text: ov.avg ? r1(ov.avg) : '-', label: 'Avg cup', red: true, aria: 'Average cup ' + (ov.avg ? r1(ov.avg) + ' out of 5, over ' + cupsW(ov.cups) : 'not rated yet') })}${U.ring({ value: ov.max ? ov.max / 5 : 0, text: ov.max ? r1(ov.max) : '-', label: 'Top cup', aria: 'Highest cup ' + (ov.max ? r1(ov.max) + ' out of 5' : 'not rated yet') })}${U.ring({ value: dialled != null ? dialled / 100 : 0, text: dialled != null ? String(dialled) : '-', unit: dialled != null ? '%' : '', label: 'Scored 4+', aria: 'Scored 4 or above: ' + (dialled != null ? dialled + ' per cent of your last ' + last10.length + ' rated cups' : 'no cups yet') })}</div>
+      <p class="isum">${summary}</p>${topLine ? html`<p class="isub">${topLine}</p>` : ''}<p class="lbl center">${ov.cups} RATED ${ov.cups === 1 ? 'CUP' : 'CUPS'} · SCORED 4+ IN ${last10.filter(b => b.rating >= 4).length} OF THE LAST ${last10.length}</p>${perStyle ? html`<p class="lbl center perstyle">AVERAGE BY STYLE · ${perStyle.toUpperCase()}</p>` : ''}${ov.streak > 1 ? html`<p class="lbl center">${ov.streak} DAYS IN A ROW</p>` : ''}</div>`;
 
     const needs = [], spotNeed = spots.filter(sp => sp.need).map(sp => sp.need);
     const contrib = html`${methods.length ? html`${methods.length > 1 ? html`<div class="seg" role="group" aria-label="Method">${methods.map(m => html`<button data-act="ins-method" data-v="${m}" aria-pressed="${pr(m === method)}"><span>${KB().methods[m].label}</span></button>`)}</div>` : ''}
       ${grinders.length > 1 ? html`<div class="chips top"><button class="chip" aria-pressed="${pr(!grinder)}" data-act="ins-grinder" data-v="">Grind index</button>${grinders.map(g => html`<button class="chip" aria-pressed="${pr(g === grinder)}" data-act="ins-grinder" data-v="${g}">${g}</button>`)}</div>` : ''}
-      <div class="contribs">${spots.filter(sp => !sp.need).map(sp => {
+      <div class="contribs">${spots.filter(sp => !sp.need).slice(0, 4).map(sp => {
         const open = V.open === sp.id && !sp.need, lastPt = sp.points.slice().sort((a, b) => ((c.brews.find(x => x.id === b.id) || {}).at || 0) - ((c.brews.find(x => x.id === a.id) || {}).at || 0))[0];
         const label = sp.id === 'grind' ? 'Grind' : sp.id === 'ratio' ? 'Ratio' : sp.id === 'bloom' ? 'Bloom' : sp.id === 'time' ? 'Total time' : 'Temperature';
         return html`<div class="crow"><button class="chead btnrow" data-act="ins-open" data-v="${sp.id}" aria-expanded="${pr(open)}"><span class="lbl">${label}</span><span class="ctake">${bestBetween(sp, grinder)}</span><span class="chv">${icon('down')}</span></button>
@@ -80,22 +82,21 @@
 
     /* a thinly sampled bag (under 3 cups) is listed after every well-sampled one and called an early read; the adjusted score and the plain average are both shown */
     const lbN = (x, pre) => html`<span class="lbl">${pre || ''}${x.n} ${x.n === 1 ? 'CUP' : 'CUPS'} · AVG ${r1(x.mean)}</span>${x.thin || x.blend ? html`<span class="lbl">${[x.thin ? 'EARLY READ' : '', x.blend ? 'INCL. BLENDS' : ''].filter(Boolean).join(' · ')}</span>` : ''}`;
-    const favBody = fav.length ? html`${styleSwitch}<a class="favtile inv" href="#/bean/${fav[0].key}"><span class="lbl">${fav[0].thin ? 'EARLY READ' : 'NO. 1'} · ${fav[0].bean.roaster || ''}</span><span class="fname">${fav[0].bean.name}</span><span class="fscore"><span class="doto">${r1(fav[0].mean)}</span><span class="lbl">AVG OVER ${fav[0].n} ${fav[0].n === 1 ? 'CUP' : 'CUPS'}${fav[0].thin ? ', EARLY READ' : ''}</span></span>${Math.abs(fav[0].score - fav[0].mean) >= 0.05 ? html`<span class="lbl">ADJUSTED ${r1(fav[0].score)} FOR SAMPLE SIZE</span>` : ''}</a>
+    const favBody = fav.length ? html`<a class="favtile inv" href="#/bean/${fav[0].key}"><span class="lbl">${fav[0].thin ? 'EARLY READ' : 'NO. 1'} · ${fav[0].bean.roaster || ''}</span><span class="fname">${fav[0].bean.name}</span><span class="fscore"><span class="doto">${r1(fav[0].mean)}</span><span class="lbl">AVG OVER ${fav[0].n} ${fav[0].n === 1 ? 'CUP' : 'CUPS'}${fav[0].thin ? ', EARLY READ' : ''}</span></span>${Math.abs(fav[0].score - fav[0].mean) >= 0.05 ? html`<span class="lbl">ADJUSTED ${r1(fav[0].score)} FOR SAMPLE SIZE</span>` : ''}</a>
       <div class="ranks">${fav.slice(1, 5).map((f, i) => html`<a class="rank${f.thin ? ' thin' : ''}" href="#/bean/${f.key}"><span class="rn">${f.thin ? '·' : fav.slice(0, i + 1).filter(g => !g.thin).length + 1}</span><span class="rt"><b>${f.bean.name}</b>${f.bean.roaster ? html`<span class="lbl">${f.bean.roaster}</span>` : ''}${lbN(f)}</span>${U.scoreSegs(f.score, 5, r1(f.score) + ' out of 5, adjusted')}<span class="data">${r1(f.score)}</span></a>`)}</div>
-      <p class="small muted">Each bag counts at its best, so early dial-in cups do not count against the coffee: its score is the mean of its best half of cups (at most 3). It is then pulled toward your ${sName || 'overall'} average of ${r1(sc.prior)} until a bag has a few cups, so one lucky cup does not win. AVG is the plain average of every cup. A bag under 3 cups is an early read and is listed after the rest.</p>` : '';
+      ${how('Each bag counts at its best, so early dial-in cups do not count against the coffee: its score is the mean of its best half of cups (at most 3). It is then pulled toward your ' + (sName || 'overall') + ' average of ' + r1(sc.prior) + ' until a bag has a few cups, so one lucky cup does not win. AVG is the plain average of every cup. A bag under 3 cups is an early read and is listed after the rest.')}` : '';
 
     const top = notes.notes.slice(0, 8);
     const notesBody = notes.notes.length ? html`<p class="takeaway">${notes.notes[0].count >= 2 ? notes.notes[0].note + ' is the note you taste most (' + notes.notes[0].count + ' of ' + notes.cups + ' cups with notes)' + (notes.families[0] ? ', and ' + notes.families[0].family.toLowerCase() + ' is your biggest family' : '') + '.' : 'You have logged ' + notes.total + (notes.total === 1 ? ' note' : ' notes') + ' so far, each in a single cup.'}</p>
       ${U.dotColumns({ cols: top.map(n => ({ n: n.count, label: n.note, pat: U.famPat(n.family) })), title: 'Your tasting notes', desc: 'Notes you taste most: ' + top.map(n => n.note + ' ' + n.count).join(', ') })}
       ${U.segBar(notes.families.map(f => ({ w: f.weight, pat: U.famPat(f.family), label: f.family, pct: Math.round(100 * f.weight / totalFam) })))}
       <div class="legend-g">${notes.families.map(f => html`<span class="lg"><i class="${U.pat(U.famPat(f.family))}"></i>${f.family} <span class="data">${Math.round(100 * f.weight / totalFam)}%</span></span>`)}</div>
-      <p class="small muted">Shares count each note once per cup, across ${notes.total} ${notes.total === 1 ? 'note' : 'notes'} in ${notes.cups} ${notes.cups === 1 ? 'cup' : 'cups'}.</p>` : '';
+      ${how('Shares count each note once per cup, across ' + notes.total + (notes.total === 1 ? ' note' : ' notes') + ' in ' + notes.cups + (notes.cups === 1 ? ' cup.' : ' cups.'))}` : '';
 
-    const boards = html`${styleSwitch}<div class="seg five" role="tablist" aria-label="Leaderboard">${[['origins', 'Origins'], ['processes', 'Processes'], ['roasters', 'Roasters'], ['varieties', 'Varieties'], ['roast', 'Roast']].map(([k, l]) => html`<button role="tab" aria-selected="${pr(V.board === k)}" data-act="ins-board" data-v="${k}"><span>${l}</span></button>`)}</div>
+    const boards = html`<div class="seg five" role="tablist" aria-label="Leaderboard">${[['origins', 'Origins'], ['processes', 'Processes'], ['roasters', 'Roasters'], ['varieties', 'Varieties'], ['roast', 'Roast']].map(([k, l]) => html`<button role="tab" aria-selected="${pr(V.board === k)}" data-act="ins-board" data-v="${k}"><span>${l}</span></button>`)}</div>
       ${lb.length ? html`<div class="lrows">${lb.slice(0, 6).map((x, i) => html`<div class="lrow2${x.thin ? ' thin' : ''}"><span class="rn">${x.thin ? '·' : i + 1}</span><span class="lt"><b>${x.key}</b>${lbN(x)}</span>${U.scoreSegs(x.score, 5, r1(x.score) + ' out of 5')}<span class="data">${r1(x.score)}</span></div>`)}</div>` : html`<p class="muted">Nothing to rank yet.</p>`}
-      ${lb.length ? html`<p class="small muted">Each bag counts once, at its best (the mean of its best half of cups, at most 3), pulled toward your ${sName ? sName + ' ' : ''}average of ${r1(sc.prior)} for small samples. AVG is the plain average of every cup. Under 3 cups is an early read and is listed last.</p>` : ''}
-      ${lb.some(x => x.blend) && ['origins', 'processes', 'varieties'].includes(V.board) ? html`<p class="small muted">Incl. blends: a blend cup counts toward each component by its share.</p>` : ''}
-      ${untried.length ? html`<p class="small muted">Not brewed yet: ${I().list(untried.map(r => r.name))}.</p>` : ''}`;
+      ${untried.length ? html`<p class="small muted">Not brewed yet: ${I().list(untried.map(r => r.name))}.</p>` : ''}
+      ${lb.length ? how('Each bag counts once, at its best (the mean of its best half of cups, at most 3), pulled toward your ' + (sName ? sName + ' ' : '') + 'average of ' + r1(sc.prior) + ' for small samples. AVG is the plain average of every cup. Under 3 cups is an early read and is listed last.', lb.some(x => x.blend) && ['origins', 'processes', 'varieties'].includes(V.board) && 'Incl. blends: a blend cup counts toward each component by its share.') : ''}`;
 
     const claimed = fresh.status === 'claim' || fresh.status === 'within';
     const freshBody = fresh.need ? '' : html`<p class="takeaway">${fresh.takeaway}</p>${fresh.status === 'tracking' ? html`<p class="small muted">${cupsW(fresh.n)} from ${bagsW(fresh.bags)} so far. Roast age and dialling in move together within a bag, so no window is claimed yet.</p>` : ''}${U.dotPlot({ points: fresh.points, trend: claimed ? bins(fresh.points) : null, band: fresh.status === 'claim' ? fresh.band : null, win: [7, 30], fmt: v => Math.round(v) + ' d', xmin: 0, title: 'Days off roast against rating', desc: fresh.takeaway + ' The shaded band marks the 7 to 30 day window.' })}<p class="small muted">Shaded band: the 7 to 30 day window.</p>`;
@@ -108,15 +109,15 @@
     const fams = pal.families.filter(f => f.lift > 0).slice(0, 3), st = pal.strength;
     const conf = html`<p class="lbl conf">RESTS ON ${pal.n} RATED ${sName ? sName.toUpperCase() + ' ' : ''}${pal.n === 1 ? 'CUP' : 'CUPS'} · ${bagsW(pal.bags).toUpperCase()} · ${pal.confLabel.toUpperCase()}</p>`;
     /* what a thing that is not just right has cost, from the optional just-about-right answers */
-    const penBody = pens.length ? html`<div class="lbl sub">WHAT COSTS YOU MOST</div><ul class="tight pens">${pens.map(x => html`<li>${x.line}</li>`)}</ul><p class="small muted">Compared with cups you marked just right${sName ? ', ' + sName + ' only' : ''}. A pattern in your cups, not proof of cause.</p>` : '';
-    const likeInner = pal.ready ? html`${pal.sentence ? html`<p class="takeaway">${pal.sentence}</p>` : html`<p class="takeaway">Rated so far: ${cupsW(pal.n)} from ${bagsW(pal.bags)}. Nothing stands out above your average yet.</p>`}${conf}
-      ${pal.bags < 2 ? html`<p class="small muted">All from one bag so far, so origin, process and roast cannot be told apart from the bag itself.</p>` : ''}
-      ${pal.attrs.length ? html`<div class="lbl sub">WHAT YOUR TOP CUPS HAD</div><div class="prows">${pal.attrs.map(a => prow(attrName[a.key], a.value, a.n))}</div>` : ''}
+    const penBody = pens.length ? html`<ul class="tight pens">${pens.map(x => html`<li>${x.line}</li>`)}</ul><p class="small muted">Compared with cups you marked just right${sName ? ', ' + sName + ' only' : ''}. A pattern in your cups, not proof of cause.</p>` : '';
+    const likeMore = pal.ready && (pal.attrs.length || fams.length || st) ? html`<details class="disc sm"><summary><span class="lbl">WHAT YOUR TOP CUPS HAD</span>${icon('down')}</summary>
+      ${pal.attrs.length ? html`<div class="prows">${pal.attrs.map(a => prow(attrName[a.key], a.value, a.n))}</div>` : ''}
       ${fams.length ? html`<div class="lbl sub">FAMILIES THAT SCORE WELL</div><div class="prows">${fams.map(f => prow(f.family, f.mean, f.n, U.famPat(f.family)))}</div>` : ''}
-      ${st ? html`<p class="small muted">Strength: your top pour overs sit around 1:${st.around}${st.band[0] !== st.band[1] ? ' (' + st.band[0] + ' to ' + st.band[1] + ', ' + cupsW(st.n) + ')' : ' (' + cupsW(st.n) + ')'}.</p>` : ''}
-      <p class="small muted">Built from what you scored and what you tasted. Recent cups count more, and a few cups never make a strong claim. ${palUse ? 'Brew uses this to set a new bag’s strength and tag the bag that suits you.' : 'Suggestions from this are switched off in Settings.'}</p>` : multi && pal.n < I().MIN_N ? html`<p class="takeaway">${I().MIN_N - pal.n} more rated ${sName} ${I().MIN_N - pal.n === 1 ? 'cup' : 'cups'} to see what you like.</p>` : '';
-    const likeBody = likeInner || penBody ? html`${styleSwitch}${likeInner}${penBody}` : '';
-    const lookBody = pal.ready && (pal.guide.length || pal.less) ? html`${styleSwitch}<div class="looks">${pal.guide.map(g => html`<div class="look"><span class="lbl">${g.k}</span><span class="lt2">${g.t}</span></div>`)}</div>${pal.less ? html`<p class="takeaway less">${pal.less}</p>` : ''}${conf}<p class="small muted">Use it as a short list for a new bag, or a menu. Items from one bag so far may be that bag, not the origin.</p>` : '';
+      ${st ? html`<p class="small muted">Strength: your top pour overs sit around 1:${st.around}${st.band[0] !== st.band[1] ? ' (' + st.band[0] + ' to ' + st.band[1] + ', ' + cupsW(st.n) + ')' : ' (' + cupsW(st.n) + ')'}.</p>` : ''}</details>` : '';
+    const likeBody = pal.ready ? html`${pal.sentence ? html`<p class="takeaway">${pal.sentence}</p>` : html`<p class="takeaway">Rated so far: ${cupsW(pal.n)} from ${bagsW(pal.bags)}. Nothing stands out above your average yet.</p>`}${conf}
+      ${pal.bags < 2 ? html`<p class="small muted">All from one bag so far, so origin, process and roast cannot be told apart from the bag itself.</p>` : ''}${likeMore}
+      ${how('Built from what you scored and what you tasted. Recent cups count more, and a few cups never make a strong claim. ' + (palUse ? 'Brew uses this to set a new bag’s strength and tag the bag that suits you.' : 'Suggestions from this are switched off in Settings.'))}` : multi && pal.n < I().MIN_N ? html`<p class="takeaway">${I().MIN_N - pal.n} more rated ${sName} ${I().MIN_N - pal.n === 1 ? 'cup' : 'cups'} to see what you like.</p>` : '';
+    const lookBody = pal.ready && (pal.guide.length || pal.less) ? html`<div class="looks">${pal.guide.map(g => html`<div class="look"><span class="lbl">${g.k}</span><span class="lt2">${g.t}</span></div>`)}</div>${pal.less ? html`<p class="takeaway less">${pal.less}</p>` : ''}${how('Use it as a short list for a new bag, or a menu. Items from one bag so far may be that bag, not the origin.')}` : '';
 
     const nextBody = html`${disc.length ? html`<div class="snap">${disc.map(x => { const o = KB().origins[x.name], first = (o && o.profile && o.profile[0]) || (KB().processes[x.name] && KB().processes[x.name].notes && KB().processes[x.name].notes[0]);
       return html`<article class="ncard"><div class="npat ${U.pat(first ? U.notePat(first) : 8)}" aria-hidden="true"></div><span class="lbl">${x.type}</span><h3>${x.name}</h3><p>${x.reason}</p><p class="ask"><span class="lbl">ASK FOR</span> ${x.ask.replace(/^Ask for /, '')}</p>${o ? html`<a class="tbtn" href="#/learn/o/${encodeURIComponent(x.name)}">Read more</a>` : x.type === 'process' ? html`<a class="tbtn" href="#/learn/p/${encodeURIComponent(x.name)}">Read more</a>` : ''}</article>`; })}</div>` : html`<p class="muted">You have tried everything we know of. Impressive.</p>`}
@@ -136,39 +137,63 @@
     /* by roast: where his best cups sit at each roast level, shown only with 2 or more bags at that level */
     const bands = Object.values(I().roastBands(R.beans, RB));
     const span = (b, f) => (b ? (f(b.lo) === f(b.hi) ? f(b.lo) : f(b.lo) + ' to ' + f(b.hi)) : '');
-    const byRoast = bands.length ? html`<div class="lbl sub">BY ROAST</div><div class="byroast">${bands.map(x => html`<p class="br"><b>${x.label}</b><span class="data">${[span(x.ratio, v => '1:' + r1(v)), span(x.temp, v => Math.round(v) + ' °C'), span(x.bloom, v => r1(v) + ' x bloom')].filter(Boolean).join(' · ')}</span><span class="lbl">${x.cups} CUPS · ${x.bags} BAGS</span></p>`)}</div>` : '';
+    const byRoast = bands.length ? html`<div class="byroast">${bands.map(x => html`<p class="br"><b>${x.label}</b><span class="data">${[span(x.ratio, v => '1:' + r1(v)), span(x.temp, v => Math.round(v) + ' °C'), span(x.bloom, v => r1(v) + ' x bloom')].filter(Boolean).join(' · ')}</span><span class="lbl">${x.cups} CUPS · ${x.bags} BAGS</span></p>`)}</div>` : '';
     const bestBag = best && best.beanIds.length === 1 && c.bean(best.beanIds[0]) ? c.bean(best.beanIds[0]).name : '';
-    const bestBody = best ? html`<p class="takeaway">${best.n === 1 ? 'Your best cup scored ' + r1(best.avg) + (bestBag ? ' (' + bestBag + ')' : '') + '. This is how it was brewed.' : 'Your ' + best.n + ' best cups' + (bestBag ? ', all of ' + bestBag + ',' : best.beanIds.length > 1 ? ', from ' + bagsW(best.beanIds.length) + ',' : '') + ' averaged ' + r1(best.avg) + '. This is what they had in common.'}</p>${recipe(best)}${byRoast}` : '';
+    const bestBody = best ? html`<p class="takeaway">${best.n === 1 ? 'Your best cup scored ' + r1(best.avg) + (bestBag ? ' (' + bestBag + ')' : '') + '. This is how it was brewed.' : 'Your ' + best.n + ' best cups' + (bestBag ? ', all of ' + bestBag + ',' : best.beanIds.length > 1 ? ', from ' + bagsW(best.beanIds.length) + ',' : '') + ' averaged ' + r1(best.avg) + '. This is what they had in common.'}</p>${recipe(best)}` : '';
     const adv = cur && mine.length ? I().bagAdvice(cur, 'pourover', RB, A().state.settings, 300, '') : null;
     const flowLine = adv && adv.profile ? (adv.profile.flow === 'ok' ? 'Flow looks right: ' + (adv.profile.lastTotalS ? 'the last drawdown took ' + C().fmtTime(adv.profile.lastTotalS) + '.' : 'nothing slow or fast.') : 'Flow runs ' + adv.profile.flow + ': the last drawdown ' + (adv.profile.lastTotalS ? 'took ' + C().fmtTime(adv.profile.lastTotalS) + ', against a ' + C().fmtTime(adv.profile.targetS[0]) + ' to ' + C().fmtTime(adv.profile.targetS[1]) + ' target.' : 'was marked ' + adv.profile.flow + '.')) : '';
     const dialNow = cur && mine.length ? I().bagDial(cur, RB) : null;
-    const bagBody = cur && mine.length ? html`${dialNow ? html`<p class="data dialsec">${I().dialLine(dialNow)}</p>` : ''}${flowLine ? html`<p class="small bagflow">${flowLine}${adv.ad ? html` <b>Next cup: ${adv.ad.summary}.</b>` : ''}</p>` : ''}<p class="takeaway"><a class="tl" href="#/bean/${cur.id}">${cur.name}</a>: ${mine.length} rated ${mine.length === 1 ? 'cup' : 'cups'}, averaging ${r1(I().mean(mine.map(b => b.rating)))}.</p>${bagBest ? html`<p class="small muted">Its best cup${bagBest.n > 1 ? 's' : ''}:</p>${recipe(bagBest)}` : html`<p class="small muted">Rate a cup of it to see its best recipe.</p>`}` : '';
+    const bagBody = cur && mine.length ? html`${dialNow ? html`<p class="data dialsec">${I().dialLine(dialNow)}</p>` : ''}${B.viz.dialStory(cur, RB, true)}${flowLine ? html`<p class="small bagflow">${flowLine}${adv.ad ? html` <b>Next cup: ${adv.ad.summary}.</b>` : ''}</p>` : ''}<p class="takeaway"><a class="tl" href="#/bean/${cur.id}">${cur.name}</a>: ${mine.length} rated ${mine.length === 1 ? 'cup' : 'cups'}, averaging ${r1(I().mean(mine.map(b => b.rating)))}.</p>${bagBest ? html`<p class="small muted">Its best cup${bagBest.n > 1 ? 's' : ''}:</p>${recipe(bagBest)}` : html`<p class="small muted">Rate a cup of it to see its best recipe.</p>`}` : '';
     /* WHAT YOUR CUPS SAY: the three strongest patterns across your rated pour overs, and the one change they point to */
     const nPo = RB.filter(b => b.method === 'pourover' && b.rating != null && !b.pending).length;
     const ev = nPo >= 4 && (scope === 'all' || scope === 'pourover') ? I().evidence(RB, { beanId: cur ? cur.id : null, beans: R.beans }) : null, confN = { weak: 1, moderate: 2, strong: 3 };
     const evNext = adv && adv.ad ? 'Next cup: ' + adv.ad.summary + '.' : ev && ev.signals.length ? ev.signals[0].say : '';
     const evBody = ev ? (ev.top.length ? html`<div class="evrows">${ev.top.map(f => html`<div class="evrow"><span class="et">${f.text.replace(/\s*\(\d+ (of \d+ )?cups\)$/, '')}.</span><span class="evm"><span class="lbl">${f.n} CUPS · ${f.conf.toUpperCase()}${f.scope === 'bag' ? ' · THIS BAG' : ''}</span>${U.dotRow(3, i => (i < confN[f.conf] ? 'on' : 'off'), 'Confidence ' + f.conf, { r: 3.2, cls: 'cnt' })}</span></div>`)}</div>
         <p class="evnext"><span class="lbl">NEXT CHANGE</span><b>${evNext || 'Nothing to change right now. Keep brewing as you have.'}</b>${ev.use && ev.line ? html`<span class="small muted">${ev.line}</span>` : ''}</p>
-        <p class="small muted">Patterns need three cups on each side and a steady direction. They are hints from your cups, not rules.</p>`
+        ${how('Patterns need three cups on each side and a steady direction. They are hints from your cups, not rules.')}`
       : html`<p class="takeaway">No clear pattern across your ${nPo} rated pour ${nPo === 1 ? 'over' : 'overs'}. They are either too alike, or too few, to tell.</p>`) : '';
+    /* ---- top to bottom: one score and the next change, your taste map, where your favourites sit, four contributors. Everything else is a row ---- */
+    const styleOfB = b => C().styleOf(b, c.beans, settings), inStyle = b => style === 'all' || styleOfB(b) === style;
+    const lastCup = sc.rated.filter(b => c.bean(b.beanId)).sort((a, b) => b.at - a.at)[0];
+    const tgt = cur && inStyle(cur) && sc.rated.some(b => b.beanId === cur.id) ? cur : lastCup ? c.bean(lastCup.beanId) : cur || null;
+    const tAdv = tgt === cur ? adv : tgt && c.rated.some(b => b.beanId === tgt.id) ? I().bagAdvice(tgt, 'pourover', RB, A().state.settings, 300, '') : null;
+    const next = tAdv && tAdv.ad ? tAdv.ad.summary : ev && ev.signals.length ? ev.signals[0].say : 'Nothing to change right now. Keep brewing as you have.';
+    const recentN = sc.rated.slice().sort((a, b) => b.at - a.at).slice(0, 10), score = recentN.length ? I().mean(recentN.map(b => b.rating)) : null, four = recentN.filter(b => b.rating >= 4).length;
+    const tDial = tgt && tAdv ? I().bagDial(tgt, RB) : null, dialWord = tDial ? (tDial.state === 'dialled' ? ' · DIALLED IN' : tDial.state === 'drifting' ? ' · DRIFTING' : ' · DIALLING IN') : '';
+    const short = t => String(t || '').replace(/\s*\(.*\)\s*$/, '');
+    const head = html`<section class="ihead">${styleSwitch}
+      <div class="iscore">${U.ring({ value: score != null ? score / 5 : 0, text: score != null ? r1(score) : '-', label: 'Out of 5', size: 128, aria: 'Recent cups ' + (score != null ? r1(score) + ' out of 5, over your last ' + cupsW(recentN.length) : 'not rated yet') })}
+        <p class="lbl">YOUR LAST ${recentN.length === 1 ? 'CUP' : recentN.length + ' ' + (sName ? sName.toUpperCase() + ' ' : '') + 'CUPS'}<br>${four} OF ${recentN.length} SCORED 4+${recentN.length < 3 ? ' · EARLY READ' : ''}</p></div>
+      ${tgt ? html`<a class="nextc" href="#/bean/${tgt.id}"><span class="lbl">NEXT CHANGE · ${short(tgt.name).toUpperCase()}${dialWord}</span><b>${next}</b></a>` : html`<div class="nextc"><span class="lbl">NEXT CHANGE</span><b>${next}</b></div>`}
+      ${perStyle ? html`<p class="lbl perstyle">AVERAGE BY STYLE · ${perStyle.toUpperCase()}</p>` : ''}</section>`;
+    /* a block is always open: a heading, one takeaway, the picture */
+    const block = (id, title, body) => (body ? html`<section class="iblock" data-sec="${id}" id="sec-${id}"><h2 class="ibar lbl">${title}</h2><div class="ibody">${body}</div></section>` : '');
+    const anyNotes = sc.rated.some(b => I().tastedSet(b).size);
+    const mapBody = anyNotes || notesBody ? html`${B.viz.tasteMap(sc.rated, V.zoom || '')}${notesBody ? html`<details class="disc sm"><summary><span class="lbl">COUNTS BY NOTE</span>${icon('down')}</summary>${notesBody}</details>` : ''}` : html`<p class="takeaway">Add what you taste when you rate a cup, and your taste map draws itself.</p>`;
+    const contribBody = hasSpots ? contrib : html`<p class="takeaway">Rate three pour overs to see the ranges your better cups share.</p>`;
     const list = [
-      [scope === 'all' ? 'YOUR BEST CUPS' : 'YOUR BEST ' + scopeLabel.toUpperCase(), bestBody, 'span', true],
-      ['THIS BAG', bagBody, 'span', true],
-      ['WHAT YOUR CUPS SAY', evBody, 'span', true],
-      ['CONTRIBUTORS', hasSpots ? contrib : '', 'span'], ['FAVOURITE COFFEE', favBody, ''], ['YOUR TASTING NOTES', notesBody, ''], ['LEADERBOARDS', c.rated.length ? boards : '', ''],
-      ['FRESHNESS', freshBody || toss.line ? html`${freshBody}${toss.line ? html`<p class="takeaway">${toss.line}</p>` : ''}` : '', ''], ['WHAT GOES WRONG', wrong, ''], ['WHAT YOU LIKE', likeBody, ''], ['WHAT TO LOOK FOR', lookBody, ''], ['TRY NEXT', nextBody, 'span'], ['NOTES CHECK', accBody, '']
-    ].filter(x => x[1]);
-    const sec = (x, k) => isec(String(k + 1).padStart(2, '0'), x[0], x[1], x[2]);
-    const lead = list.filter(x => x[3]), rest = list.filter(x => !x[3]);
+      ['best', scope === 'all' ? 'YOUR BEST CUPS' : 'YOUR BEST ' + scopeLabel.toUpperCase(), best ? '1:' + r1(best.ratio) + (best.totalS ? ' · ' + C().fmtTime(best.totalS) : '') : '', bestBody],
+      ['bag', 'THIS BAG', cur ? short(cur.name) : '', bagBody],
+      ['says', 'WHAT YOUR CUPS SAY', ev && ev.top.length ? ev.top.length + (ev.top.length === 1 ? ' pattern' : ' patterns') : 'No pattern yet', evBody],
+      ['fav', 'FAVOURITE COFFEE', fav.length ? short(fav[0].bean.name) : '', favBody],
+      ['boards', 'LEADERBOARDS', lb.length ? lb[0].key : '', c.rated.length ? boards : ''],
+      ['fresh', 'FRESHNESS', fresh.status === 'claim' || fresh.status === 'within' ? 'A window' : 'Tracking', freshBody || toss.line ? html`${freshBody}${toss.line ? html`<p class="takeaway">${toss.line}</p>` : ''}` : ''],
+      ['wrong', 'WHAT GOES WRONG', issues.length ? issues[0].label : '', wrong],
+      ['costs', 'WHAT COSTS YOU MOST', pens.length ? pens[0].label : '', penBody],
+      ['roast', 'BY ROAST', bands.length ? bands.length + (bands.length === 1 ? ' level' : ' levels') : '', byRoast],
+      ['try', 'TRY NEXT', disc.length ? disc[0].name : '', nextBody],
+      ['check', 'NOTES CHECK', acc.overall ? acc.overall.pct + '% found' : '', accBody],
+      ['numbers', 'THE NUMBERS', cupsW(ov.cups) + ' rated', hero]
+    ].filter(x => x[3]);
     if (!c.rated.length) needs.push(1);
     if (spotNeed.length && !hasSpots) needs.push(Math.min(...spotNeed));
     if (fresh.need) needs.push(fresh.need);
     const need = needs.length ? Math.min(...needs) : 0, evNeed = nPo > 0 && nPo < 4 && (scope === 'all' || scope === 'pourover') ? 4 - nPo : 0, palNeed = c.rated.length > 0 && pal.need ? pal.need : 0;
-    return html`<h1 class="title">Insights</h1>
-      ${others.length ? html`<div class="scoperow"><button class="chip scopechip" data-act="ins-scope" aria-haspopup="dialog" aria-label="Showing ${scopeLabel}. Change">${scopeLabel.toUpperCase()}${icon('down')}</button></div>` : ''}
-      ${lead.length ? html`<div class="cols lead">${lead.map((x, k) => sec(x, k))}</div>` : ''}
-      ${hero}
-      <div class="cols">${rest.map((x, k) => sec(x, k + lead.length))}</div>
+    return html`<div class="rowline ititle"><h1 class="title">Insights</h1>${others.length ? html`<button class="chip scopechip" data-act="ins-scope" aria-haspopup="dialog" aria-label="${scopeLabel.toUpperCase()}. Change">${scopeLabel.toUpperCase()}${icon('down')}</button>` : ''}</div>
+      ${head}
+      ${block('map', 'YOUR TASTE MAP', mapBody)}${block('like', 'WHAT YOU LIKE', likeBody)}${block('look', 'WHAT TO LOOK FOR', lookBody)}
+      ${block('where', 'WHERE YOUR FAVOURITES SIT', B.viz.favMap(sc))}${block('contrib', 'CONTRIBUTORS', contribBody)}
+      <div class="isecs">${list.map((x, k) => isec(String(k + 1).padStart(2, '0'), x[0], x[1], x[2], x[3]))}</div>
       ${need > 0 ? html`<div class="unl">${locked(need)}</div>` : evNeed > 0 ? html`<div class="unl">${locked(evNeed, 4, 'to see what your cups say')}</div>` : palNeed > 0 ? html`<div class="unl">${locked(palNeed, 4, 'to see what you like')}</div>` : ''}`;
   }
 
@@ -273,6 +298,7 @@
       const s = U.sheet({ title: 'Show cups from', cls: 'mini', body: html`<div class="chips" role="group" aria-label="Scope">${[...ms.map(m => [m, KB().methods[m].label]), ['all', 'All methods']].map(([k, l]) => html`<button class="chip" data-sc="${k}" aria-pressed="${pr(cur === k || (!cur && k === 'pourover'))}">${l}</button>`)}</div>` });
       s.el.addEventListener('click', e => { const t = e.target.closest('[data-sc]'); if (!t) return; V.scope = t.dataset.sc; V.method = ''; V.grinder = ''; V.open = ''; s.close(); A().rerender(); });
     },
+    'tm-zoom': el => { A().ui.insights.zoom = el.dataset.v; A().rerender(); const f = $('.tmlist button'); if (f) f.focus({ preventScroll: true }); },
     'ins-style': el => { A().ui.insights.style = el.dataset.v; A().rerender(); },
     'ins-board': el => { A().ui.insights.board = el.dataset.v; A().rerender(); },
     'ins-method': el => { A().ui.insights.method = el.dataset.v; A().ui.insights.grinder = ''; A().ui.insights.open = ''; A().rerender(); },

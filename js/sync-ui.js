@@ -30,20 +30,21 @@
   function section() {
     const sy = S();
     if (!sy.isConnected()) {
-      return html`<section class="sec" id="sync-sec"><div class="lbl">SYNC</div>
-        <p class="small muted">Back up and sync your notebook through your own free Cloudflare server.</p>
+      return html`<section class="sec" id="sync-sec"><details class="disc" id="sync-d" ${B.app.ui.settings.sync ? raw('open') : ''}><summary><span class="lbl">SYNC · OFF</span>${B.ui.icon('down')}</summary>
+        <p class="small muted">Backs up to your own free Cloudflare server.</p>
         <label class="field"><span>Server address</span><input type="text" id="sync-url" inputmode="url" autocapitalize="off" autocomplete="off" spellcheck="false" placeholder="https://bloom-sync.wjster.workers.dev" value="https://bloom-sync.wjster.workers.dev"></label>
         <button class="btn primary block" data-act="sync-connect" id="sync-connect">Connect</button>
-        <p class="small syncmsg" id="sync-msg" role="status"></p></section>`;
+        <p class="small syncmsg" id="sync-msg" role="status"></p></details></section>`;
     }
     return html`<section class="sec" id="sync-sec"><div class="lbl">SYNC</div>
       <div class="syncstat" id="sync-status" role="status">${sy.statusLine()}</div>
       <p class="small muted syncurl">${sy.config().url.replace(/^https?:\/\//, '')}</p>
       <div id="sync-aside">${aside()}</div>
+      <details class="disc sm" id="sync-d" ${B.app.ui.settings.sync ? raw('open') : ''}><summary><span class="lbl">MANAGE</span>${B.ui.icon('down')}</summary>
       <div class="stack"><button class="btn block" data-act="sync-now">Sync now</button><button class="btn block" data-act="sync-restore">Restore everything from server</button>
         <button class="btn block" data-act="sync-link">Link another device</button>
         <button class="tbtn danger" data-act="sync-off">Disconnect this device</button></div>
-      <p class="small muted">Disconnecting keeps everything on this device. The server keeps its copy.</p></section>`;
+      <p class="small muted">Disconnecting keeps everything on this device. The server keeps its copy.</p></details></section>`;
   }
   function refreshStatus() { const el = $('#sync-status'); if (el) el.textContent = S().statusLine(); const q = $('#sync-aside'); if (q) B.ui.set(q, html`${aside()}`); }
   document.addEventListener('bloom-sync', refreshStatus);

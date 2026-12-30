@@ -145,7 +145,7 @@ test('sync', 'high', 'deleting a bag on one device removes it on the other and i
 test('sync', 'high', 'the key is only ever sent to the configured server', async () => {
   await freshWorker(); const p = await device(); const hosts = new Set();
   p.context().on('request', r => { const h = r.headers(); if (h.authorization || /[?&]k=/.test(r.url())) hosts.add(new URL(r.url()).origin); });
-  await seed(p, { beans: [bean()] }); await connect(p); await go(p, '#/settings'); await p.click('[data-act=sync-link]'); await sleep(500);
+  await seed(p, { beans: [bean()] }); await connect(p); await go(p, '#/settings'); await p.click('#sync-d > summary'); await p.click('[data-act=sync-link]'); await sleep(500);
   assert.deepStrictEqual([...hosts], [WORKER]);
 });
 

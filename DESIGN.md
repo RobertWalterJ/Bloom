@@ -69,7 +69,7 @@ Self-hosted in `fonts/` (OFL): Doto (variable, wght + ROND), Space Grotesk (vari
 | Label | Space Mono 400 | 11 / 1.3, uppercase, 0.12em | section labels, units, axis labels, metadata |
 | Data | Space Mono 700 | 13 to 15 | inline figures in rows |
 
-Section label pattern: `01 / DOSE`, `02 / RECIPE` (mono, `--ink-3`). Numbering only on the Brew screen and Insights.
+Section labels are mono, `--ink-3`. Numbering only on the Insights drill-in rows.
 
 ## 4. Components
 
@@ -140,3 +140,19 @@ Use it for the quiet moments only:
 - Insights before 3 cups: the mug with a dot meter of progress toward unlocking ("2 more cups to see your patterns").
 - Brew with no bag selected: a small version (1x) beside "No bag picked. Here's a solid house recipe."
 - The bag picker sheet when there are no active bags.
+
+## 9. Focus rules (v19, override earlier sections where they conflict)
+
+- **One job, one hero.** Each screen answers one question. Brew: how much and when (the dose). Quick sheet: how was it (score, then time). Insights: how am I doing and what next. Shelf: which bag. Bag page: what is this coffee and how do I brew it best.
+- **One line of context.** Brew has exactly one contextual line under the method chip, in one slot so the dose does not move. Priority: dial-in or adjusted, starting point, your taste, home-grinder setting, bloom note, grind. Tapping it opens the sheet that holds the rest.
+- **Depth is one tap away.** Anything not needed for the daily loop sits in a closed row or group with a plain label and a few words of what is inside. A group a person fills in opens itself when it holds an answer and stays as they left it.
+- **Methodology** goes behind a small `How this works` link. Cup counts, early read and confidence stay visible.
+- **Edges and shadows.** Primary button: red hard shadow. Other buttons, keys and segmented controls that act: ink hard shadow. Choices and inline controls (chips, method and ratio chips, context line, rows): an edge or a rule, no shadow. Data surfaces (panels, rows, charts): flat.
+- **One control per job.** No duplicate buttons for the same action on a screen; one style switch governs all of Insights.
+- **Add by removing.** A new element on a main screen takes the place of another or goes in a fold.
+
+### Insights charts
+- Order: score ring and next change; taste map with What you like and What to look for; where your favourites sit; four range tracks; numbered drill-in rows.
+- Every chart has one plain takeaway line and its cup count, and reads as a sentence when there is too little data. No radar charts, no vanity counts.
+- Hand-rolled SVG, no libraries (`js/viz.js`). Flavour families are patterns with a text label. The taste map uses Bloom's own flavour taxonomy from `kb.js`; do not copy the SCA/WCR wheel (CC BY-NC-ND).
+- Red marks only the current cup.

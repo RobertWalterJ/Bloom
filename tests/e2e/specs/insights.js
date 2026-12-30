@@ -19,8 +19,8 @@ module.exports = async L => {
     brew('B', { id: 'B1', ago: 9, rating: 3 }), brew('B', { id: 'B2', ago: 7, rating: 3.5 }),
     brew('C', { id: 'C1', ago: 5, rating: 2.5, tasted: ['Ashy', 'Smoky'], issues: ['sour'] })
   ];
-  const open = async (bs = brews(), bb = beans(), o = {}) => app(Object.assign({ seed: { beans: bb, brews: bs, ls: { last: { beanId: 'A', method: 'pourover', brewer: '', ml: 300, ratio: null } } }, hash: '#/insights' }, o));
-  const sec = async (page, title) => { const s = page.locator('.isec', { has: page.locator('.ibar', { hasText: title }) }); return (await s.count()) ? s.first().innerText() : ''; };
+  const open = async (bs = brews(), bb = beans(), o = {}) => { const x = await app(Object.assign({ seed: { beans: bb, brews: bs, ls: { last: { beanId: 'A', method: 'pourover', brewer: '', ml: 300, ratio: null } } }, hash: '#/insights' }, o)); await L.unfold(x.page); return x; };
+  const sec = async (page, title) => { await L.unfold(page); const s = page.locator('.isec, .iblock', { has: page.locator('.ibar', { hasText: title }) }); return (await s.count()) ? s.first().innerText() : ''; };
 
   const a = await open(), { page } = a;
   await check('summary counts and the keep-coming-back rule', async () => {
@@ -40,7 +40,7 @@ module.exports = async L => {
     for (const [k, w] of [['processes', 'Washed'], ['roasters', 'The Hub'], ['roast', 'Light']]) { await page.click('[data-act=ins-board][data-v=' + k + ']'); has(await sec(page, 'LEADERBOARDS'), w); }
     await page.click('[data-act=ins-board][data-v=origins]');
   });
-  await check('notes: Honey tasted in 2 cups', async () => { has(await sec(page, 'TASTING NOTES'), 'Honey'); eq(await page.evaluate(() => { const S = Bloom.app.state, n = Bloom.insights.topNotes(Bloom.insights.ctx(S.beans, S.brews)).notes; return [n.find(x => x.note === 'Honey').count, n.find(x => x.note === 'Jasmine').count]; }), [2, 2]); });
+  await check('notes: Honey tasted in 2 cups', async () => { has(await sec(page, 'YOUR TASTE MAP'), 'Honey'); eq(await page.evaluate(() => { const S = Bloom.app.state, n = Bloom.insights.topNotes(Bloom.insights.ctx(S.beans, S.brews)).notes; return [n.find(x => x.note === 'Honey').count, n.find(x => x.note === 'Jasmine').count]; }), [2, 2]); });
   await check('what goes wrong: sour, 2 of 7 rated', async () => { const t = await sec(page, 'WHAT GOES WRONG'); has(t, 'Out of 7 cups rated'); has(t, 'Sour'); has(t, '2'); });
   await check('freshness: one bag and dialling in claims no window', async () => {
     const t = await sec(page, 'FRESHNESS'); assert(/Too early to separate freshness/.test(t), t.slice(0, 200));
@@ -78,7 +78,7 @@ module.exports = async L => {
     return { s: await text(x.page, '.isum'), rings: await x.page.locator('.rings [aria-label]').evaluateAll(e => e.map(y => y.getAttribute('aria-label')).join('|')), check: await sec(x.page, 'NOTES CHECK'), wrong: await sec(x.page, 'WHAT GOES WRONG'), like: await sec(x.page, 'WHAT YOU LIKE') };
   };
   await check('sample data never leaks once real cups exist', async () => {
-    const x = await open(); await x.page.evaluate(async () => { const s = Bloom.db.sample(); await Bloom.db.putMany('beans', s.beans); await Bloom.db.putMany('brews', s.brews); }); await L.reload(x.page);
+    const x = await open(); await x.page.evaluate(async () => { const s = Bloom.db.sample(); await Bloom.db.putMany('beans', s.beans); await Bloom.db.putMany('brews', s.brews); }); await L.reload(x.page); await L.unfold(x.page);
     has(await text(x.page, '.isum'), '7 cups rated across 3 bags.'); has(await sec(x.page, 'NOTES CHECK'), 'about 63%'); lacks(await sec(x.page, 'LEADERBOARDS'), 'Kenya');
   });
   await check('pending brews never counted', async () => {
@@ -106,7 +106,7 @@ module.exports = async L => {
   await check('scope: defaults to pour over; chip appears with other methods', async () => {
     const x = await open(brews().concat([brew('A', { method: 'aeropress', brewer: 'AeroPress', rating: 5 })]));
     has(await text(x.page, '.scopechip'), 'POUR OVER'); has(await text(x.page, '.isum'), '7 cups rated');
-    await x.page.click('.scopechip'); await x.page.click('.sheet [data-sc=all]'); await settle(x.page); has(await text(x.page, '.isum'), '8 cups rated');
+    await x.page.click('.scopechip'); await x.page.click('.sheet [data-sc=all]'); await settle(x.page); await L.unfold(x.page); has(await text(x.page, '.isum'), '8 cups rated');
     await go(x.page, '#/journal'); assert(await count(x.page, '[data-act=j-method]') === 2, 'method filters');
   });
   await check('fewer than 3 cups: locked state', async () => { const x = await open(brews().slice(0, 2)); has(await text(x.page), '1 more cup to see your patterns.'); });

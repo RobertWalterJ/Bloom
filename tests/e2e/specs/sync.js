@@ -11,11 +11,11 @@ module.exports = async L => {
     A = await app({ seed: { beans: [bean({ id: 'b1', name: 'One' }), bean({ id: 'b2', name: 'Blend', blend: true, country: 'Ethiopia + Honduras', components: [{ country: 'Ethiopia' }, { country: 'Honduras' }] })], brews: [brew('b1', { id: 'w1' })] } });
     await A.page.evaluate(async () => { const c = document.createElement('canvas'); c.width = c.height = 200; const x = c.getContext('2d'); x.fillRect(0, 0, 90, 90); const blob = await new Promise(r => c.toBlob(r, 'image/png'));
       const p = await Bloom.db.makePhoto(blob, 'b1'), b = Bloom.app.state.beans.find(y => y.id === 'b1'); await Bloom.app.saveBean(b, [p], []); });
-    await go(A.page, '#/settings'); await A.page.fill('#sync-url', URL_); await A.page.click('#sync-connect');
+    await go(A.page, '#/settings'); await L.unfold(A.page); await A.page.fill('#sync-url', URL_); await A.page.click('#sync-connect');
     await A.page.locator('#sync-status').waitFor(); await settle(A.page, 800);
     has(await text(A.page, '#sync-status'), 'SYNCED'); eq((await A.page.evaluate(() => Bloom.db.outboxAll())).length, 0);
   });
-  await check('link sheet shows a QR code', async () => { await A.page.click('[data-act=sync-link]'); eq(await count(A.page, '.sheet svg.qr'), 1); link = await A.page.evaluate(() => Bloom.sync.linkUrl()); await L.back(A.page); has(link, '#/link?u='); });
+  await check('link sheet shows a QR code', async () => { await L.unfold(A.page); await A.page.click('[data-act=sync-link]'); eq(await count(A.page, '.sheet svg.qr'), 1); link = await A.page.evaluate(() => Bloom.sync.linkUrl()); await L.back(A.page); has(link, '#/link?u='); });
   await check('link route: confirm, key stripped from the address bar, notebook pulled, server settings win', async () => {
     await A.page.evaluate(() => Bloom.db.settings.set({ defaultGrinder: 'Comandante C40' })); await sync(A.page);
     B = await app(); await B.page.waitForTimeout(20); await B.page.evaluate(() => Bloom.db.settings.set({ defaultGrinder: 'Baratza Encore' }));
@@ -52,14 +52,14 @@ module.exports = async L => {
   });
   await check('Restore everything button brings back locally removed records', async () => {
     await B.page.evaluate(async () => { await Bloom.db.del('beans', 'b2', { silent: true }); }); await sync(B.page); eq((await all(B.page, 'beans')).length, 1);
-    await go(B.page, '#/settings'); await B.page.click('[data-act=sync-restore]'); await until(B.page, async () => (await Bloom.db.all('beans')).length === 2);
+    await go(B.page, '#/settings'); await L.unfold(B.page); await B.page.click('[data-act=sync-restore]'); await until(B.page, async () => (await Bloom.db.all('beans')).length === 2);
   });
   await check('a third device is told the server is already linked (409 message)', async () => {
-    const C = await app({ hash: '#/settings' }); await C.page.fill('#sync-url', URL_); await C.page.click('#sync-connect'); await settle(C.page, 1000);
+    const C = await app({ hash: '#/settings' }); await L.unfold(C.page); await C.page.fill('#sync-url', URL_); await C.page.click('#sync-connect'); await settle(C.page, 1000);
     has(await text(C.page, '#sync-msg'), 'already linked to another device'); eq(await C.page.evaluate(() => Bloom.sync.isConnected()), false);
   });
   await check('bad address and bad key give plain messages', async () => {
-    const C = await app({ hash: '#/settings' }); await C.page.fill('#sync-url', 'localhost:1'); await C.page.click('#sync-connect'); await settle(C.page, 800); has(await text(C.page, '#sync-msg'), 'Could not reach');
+    const C = await app({ hash: '#/settings' }); await L.unfold(C.page); await C.page.fill('#sync-url', 'localhost:1'); await C.page.click('#sync-connect'); await settle(C.page, 800); has(await text(C.page, '#sync-msg'), 'Could not reach');
     eq(await C.page.evaluate(async u => { try { await Bloom.sync.link(u, 'x'.repeat(43)); } catch (e) { return [e.code, Bloom.sync.isConnected()]; } }, URL_), ['unauthorized', false]);
   });
   await check('offline change is queued and sent when back online', async () => {
@@ -68,7 +68,7 @@ module.exports = async L => {
     await A.ctx.setOffline(false); await sync(A.page); await sync(B.page); assert((await names(B.page)).includes('Offline bag'));
   });
   await check('disconnect keeps local data', async () => {
-    await go(B.page, '#/settings'); await B.page.click('[data-act=sync-off]'); await B.page.click('.sheet [data-ok]'); await settle(B.page, 600);
+    await go(B.page, '#/settings'); await L.unfold(B.page); await B.page.click('[data-act=sync-off]'); await B.page.click('.sheet [data-ok]'); await settle(B.page, 600);
     eq(await B.page.evaluate(() => Bloom.sync.isConnected()), false); assert((await all(B.page, 'beans')).length >= 2);
   });
 };

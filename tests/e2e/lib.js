@@ -70,6 +70,8 @@ async function seed(page, { beans = [], brews = [], photos = [], ls = {} }) {
   }, { beans, brews, photos, ls });
   await reload(page);
 }
+/* open every fold on the screen and in any sheet (Insights rows, bag page folds, quick-sheet groups, More details) */
+const unfold = page => page.evaluate(async () => { document.querySelectorAll('#main details, .sheet details').forEach(d => { d.open = true; }); await new Promise(r => setTimeout(r, 30)); });
 const all = (page, store) => page.evaluate(s => window.Bloom.db.all(s), store);
 const text = (page, sel = '#main') => page.locator(sel).first().innerText();
 const count = (page, sel) => page.locator(sel).count();
@@ -96,4 +98,4 @@ const brew = (beanId, o = {}) => {
   return b;
 };
 
-module.exports = { ROOT, BASE, APP_PORT, SYNC_PORT, SHOTS, DAY, results, setSpec, check, assert, eq, has, lacks, launch, quit, closeAll, app, ready, reload, go, seed, until, all, text, count, settle, back, iso, bean, brew };
+module.exports = { ROOT, BASE, APP_PORT, SYNC_PORT, SHOTS, DAY, results, setSpec, check, assert, eq, has, lacks, launch, quit, closeAll, app, ready, reload, go, seed, until, all, unfold, text, count, settle, back, iso, bean, brew };

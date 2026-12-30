@@ -29,7 +29,7 @@ module.exports = async L => {
     const [b] = await all(page, 'beans'); eq([b.blend, b.country, b.components.length], [true, 'Ethiopia + Honduras', 2]);
     eq(await page.evaluate(x => Bloom.calc.origins(x).map(o => o.share), b), [0.6, 0.4]);
     await go(page, '#/shelf'); has(await text(page, '.tile'), 'BLEND'); assert(await count(page, '.tile.pat.bl'), 'no split pattern');
-    await go(page, '#/bean/' + b.id); has((await text(page)).toUpperCase(), '2 COMPONENTS'); has(await text(page), '60%');
+    await go(page, '#/bean/' + b.id); await L.unfold(page); has((await text(page)).toUpperCase(), '2 COMPONENTS'); has(await text(page), '60%');
   });
   await check('legacy "A + B" country and combined notes migrate once', async () => {
     const { page } = await app({ seed: { beans: [bean({ id: 'm1', country: 'Ethiopia + Honduras', region: '', bagNotes: ['Peach + Cocoa'] })], brews: [brew('m1', { bagMatch: { 'Peach + Cocoa': 'found' } })] } });
@@ -91,7 +91,7 @@ module.exports = async L => {
     await page.click('#undo-toasts .undo'); await settle(page, 600); eq([(await all(page, 'beans')).length, (await all(page, 'brews')).length], [2, 2]);
   });
   await check('shelf: search, grams left, sorted by last brewed', async () => {
-    const { page } = await app({ seed: { beans: [bean({ id: 's1', name: 'Alpha', weightG: 250 }), bean({ id: 's2', name: 'Beta', country: 'Kenya', region: 'Nyeri' })], brews: [brew('s2', { ago: 5 }), brew('s1', { ago: 1 })] }, hash: '#/shelf' });
+    const { page } = await app({ seed: { beans: [bean({ id: 's1', name: 'Alpha', weightG: 250 }), bean({ id: 's2', name: 'Beta', country: 'Kenya', region: 'Nyeri' }), ...[3, 4, 5, 6, 7].map(i => bean({ id: 's' + i, name: 'Spare ' + i, createdAt: i }))], brews: [brew('s2', { ago: 5 }), brew('s1', { ago: 1 })] }, hash: '#/shelf' });
     has(await page.locator('.tile').first().innerText(), '~232 G');
     await page.fill('#shelf-q', 'kenya'); eq(await count(page, '.tile'), 1);
   });

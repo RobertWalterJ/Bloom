@@ -104,7 +104,7 @@ module.exports = async L => {
     const { page } = await clockApp(); await brewNow(page);
     await comeBack(page, 2); eq(await count(page, '.sheet.quick'), 0, 'opened early');
     await comeBack(page, 3); eq(await count(page, '.sheet.quick'), 1, 'did not open');
-    const t = await text(page, '.sheet.quick');
+    await L.unfold(page); const t = await text(page, '.sheet.quick');
     ['Lots of gas', 'Barely bloomed', "Bloom didn't cover the bed", 'Sour', 'Bitter', 'Weak', 'Strong', 'More', 'More detail', 'I don’t remember', 'Discard'].forEach(w => has(t, w));
     has(t.toUpperCase(), 'BAG’S NOTES');
   });
@@ -130,7 +130,7 @@ module.exports = async L => {
     await page.click('.sheet [data-a=save]'); eq((await all(page, 'brews'))[0].pending, true, 'saved without a score');
     await page.locator('.sheet [data-star="4"]').click({ position: { x: 30, y: 10 } });
     await page.fill('#q-total', '315'); eq(await page.inputValue('#q-total'), '3:15');
-    await page.click('.sheet [data-is=sour]'); await page.click('.sheet [data-a=save]'); await page.waitForTimeout(300); await page.clock.runFor(800); await page.locator('.sheet.full').waitFor(); await page.clock.runFor(500);
+    await page.click('.sheet [data-qg=off] > summary'); await page.click('.sheet [data-is=sour]'); await page.click('.sheet [data-a=save]'); await page.waitForTimeout(300); await page.clock.runFor(800); await page.locator('.sheet.full').waitFor(); await page.clock.runFor(500);
     const [b] = await all(page, 'brews'); eq([b.pending, b.rating, b.timing.totalS, b.issues], [false, 4, 195, ['sour']]);
     has((await text(page, '.sheet.full')).toUpperCase(), 'NEXT TIME');
   });

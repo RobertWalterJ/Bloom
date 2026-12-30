@@ -244,8 +244,8 @@ test('storage', 'low', 'two tabs editing the same bag keep both edits', async ()
   await seed(a, { beans: [bean()] });
   const b = await a.context().newPage(); await b.goto(APP); await sleep(700);
   for (const p of [a, b]) { await p.evaluate(() => window.Bloom.rate.openBeanForm(window.Bloom.app.state.beans[0])); await sleep(300); }
-  await a.fill('[data-f=notes]', 'from tab A'); await a.click('.sheet [data-a=save]'); await sleep(500);
-  await b.fill('[data-f=price]', '22'); await b.click('.sheet [data-a=save]'); await sleep(500);
+  await a.click('#f-more > summary'); await a.fill('[data-f=notes]', 'from tab A'); await a.click('.sheet [data-a=save]'); await sleep(500);
+  await b.click('#f-more > summary'); await b.fill('[data-f=price]', '22'); await b.click('.sheet [data-a=save]'); await sleep(500);
   const r = await a.evaluate(async () => window.Bloom.db.get('beans', 'bean1'));
   assert.equal(r.price, 22); assert.equal(r.notes, 'from tab A', 'tab A notes were overwritten by the stale tab');
 });
@@ -282,7 +282,7 @@ const star = async (p, n) => { const s = p.locator(`.sheet [data-star="${n}"]`).
 test('draft', 'high', 'a quick rating draft survives tapping outside and a reload, and saving clears it', async () => {
   const p = await device();
   await seed(p, { beans: [bean()], brews: [pending()] });
-  await p.waitForSelector('.sheet.quick'); await star(p, 4); await p.fill('#q-note', 'half typed');
+  await p.waitForSelector('.sheet.quick'); await star(p, 4); await p.click('.sheet [data-qg=line] > summary'); await p.fill('#q-note', 'half typed');
   await p.mouse.click(200, 15); await sleep(400);
   assert.equal(await p.locator('.sheet').count(), 0, 'tap outside did not close');
   await reload(p);

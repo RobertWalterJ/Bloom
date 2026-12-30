@@ -15,7 +15,7 @@ The sync spec also needs the worker's dev dependencies (`cd worker && npm ci`); 
 | `E2E_D1` | `<tmp>/bloom-e2e-d1` | local D1 state; deleted at the start of each sync run |
 
 - `lib.js`: `app()` opens a clean 400 x 860 profile, `seed()` writes real (non-sample) records through `Bloom.db`, `bean()` and `brew()` build records, `until()` polls an async condition (do not use `waitForFunction` with an async predicate).
-- `specs/`: core, calc, bag, adapt, insights, learn, sync, platform, copy. Insights expectations are worked by hand in the header of `specs/insights.js`.
+- `specs/`: core, calc, bag, adapt, insights, learn, sync, platform, copy, focus and others. Insights expectations are worked by hand in the header of `specs/insights.js`.
 - A failed check saves a screenshot to `_shots/audit/` (cleared at the start of each run).
 
 A failing check is meant to describe intended behaviour. See `AUDIT.md` for the defects that are open now.

@@ -180,7 +180,7 @@ module.exports = async L => {
   });
   await check('bag page: Brew this leads, Finished and Tossed sit at the foot', async () => {
     const { page } = await app({ seed: { beans: [bag] }, hash: '#/bean/c1' });
-    const y = await page.evaluate(() => { const t = s => document.querySelector(s).getBoundingClientRect().top; return { brew: t('#main [data-act=brew-this]'), stats: t('#main .stats'), fin: t('#main [data-act=bean-finish]'), prof: t('#main .sec') }; });
+    const y = await page.evaluate(() => { const t = s => document.querySelector(s).getBoundingClientRect().top; return { brew: t('#main [data-act=brew-this]'), stats: t('#main .stats'), fin: t('#main [data-act=bean-finish]'), prof: t('#main .bfold') }; });
     assert(y.brew < y.stats && y.fin > y.prof, JSON.stringify(y));
     await page.click('[data-act=bean-finish]'); await settle(page); has(await text(page, '.offbar'), 'FINISHED');
   });

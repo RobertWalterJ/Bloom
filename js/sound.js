@@ -178,8 +178,8 @@
       const { html, icon, detent } = B.ui, m = cfg.mode, L = (id, l) => html`<button data-act="snd-mode" data-v="${id}" aria-pressed="${String(m === id)}"><span>${l}</span></button>`;
       const hint = { full: 'Every sound, and a quiet room tone while a brew runs.', simple: 'Clean ticks and chimes only. No textures, no room tone.', off: 'Silent.' }[m];
       return html`<section class="sec" id="set-sound"><div class="lbl" id="snd-l">SOUND</div><div class="seg three" role="group" aria-labelledby="snd-l">${L('full', 'Full')}${L('simple', 'Simple')}${L('off', 'Off')}</div>
-        <p class="small muted sndnote">${hint}</p><div class="lbl sub" id="snd-vl">VOLUME</div>${detent({ key: 'sndvol', n: VOLS.length, index: cfg.vol, aria: 'Sound volume, 1 to 5', labels: ['Quiet', 'Louder'] })}
-        <details class="disc sm sndlab" id="lab-d" ${B.app && B.app.ui.settings.lab ? B.ui.raw('open') : ''}><summary><span class="lbl">SOUND LAB</span>${icon('down')}</summary>
+        <details class="disc sm sndlab" id="lab-d" ${B.app && B.app.ui.settings.lab ? B.ui.raw('open') : ''}><summary><span class="lbl">VOLUME AND SOUND LAB</span>${icon('down')}</summary>
+          <p class="small muted sndnote">${hint}</p><div class="lbl sub" id="snd-vl">VOLUME</div>${detent({ key: 'sndvol', n: VOLS.length, index: cfg.vol, aria: 'Sound volume, 1 to 5', labels: ['Quiet', 'Louder'] })}
           ${m === 'off' ? html`<p class="small muted">Sound is off. Choose Full or Simple to hear these.</p>` : ''}
           ${LAB.map(s => html`<div class="setrow"><span><b>${s.label}${s.full ? html` <span class="lbl">FULL ONLY</span>` : ''}</b><span class="small muted">${s.desc}</span></span><button class="iconbtn" data-act="snd-lab" data-v="${s.id}" aria-label="Play ${s.label}">${icon('play')}</button></div>`)}</details></section>`;
     }

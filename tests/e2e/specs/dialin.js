@@ -59,7 +59,7 @@ module.exports = async L => {
     const beans = [old({ id: 'r1', name: 'A', roaster: 'X', country: 'Kenya' }), old({ id: 'r2', name: 'B', roaster: 'Y', country: 'Brazil', process: 'Natural' }), fresh({ name: 'C', roaster: 'Z', country: 'Peru', process: 'Honey' })];
     const prior = await start(beans, [good('r1', 1), good('r2', 2), good('r1', 3)]);
     has(await text(prior.page, '#b-card .adj'), 'Starting from your light roast cups (2 bags)'); has(await text(prior.page, '.rmeta'), '93 °C'); has(await text(prior.page, '#b-ratio'), '1:15.0');
-    await go(prior.page, '#/insights'); has((await text(prior.page)).toUpperCase(), 'BY ROAST');
+    await go(prior.page, '#/insights'); await L.unfold(prior.page); has((await text(prior.page)).toUpperCase(), 'BY ROAST');
     const none = await start([fresh({ name: 'C', roaster: 'Z', country: 'Peru' })], []);
     eq(await count(none.page, '#b-card .adj'), 0); has(await text(none.page, '#b-ratio'), '1:16.7');
   });

@@ -325,24 +325,40 @@
     const d = clone(brew); d.bagMatch = d.bagMatch || {}; d.issues = d.issues || []; d.timing = d.timing || {}; d.timing.laps = d.timing.laps || []; d.comment = d.comment || '';
     const draft = draftFor(d);
     const fp = d.method === 'frenchpress', notes = bean.bagNotes || [];
-    let more = false, handled = false, exact = jarOpen(d);
+    let more = false, handled = false;
+    /* the groups under score and time: each opens if you left it open last time, or if this cup already has an answer in it */
+    const qopen = B.db.ls.get('qopen', {}) || {};
+    const bloomN = () => d.issues.filter(x => BLOOM_FX.includes(x)).length, issueN = () => d.issues.filter(x => !(d.method === 'pourover' && BLOOM_FX.includes(x))).length;
+    const counts = { bloom: bloomN, notes: () => Object.values(d.bagMatch).filter(Boolean).length, off: issueN, jar: () => Object.keys(d.jar || {}).length, line: () => (d.comment.trim() ? 1 : 0) };
+    const group = (k, label, body, attr) => { const n = counts[k](), open = n > 0 || !!(k === 'jar' ? B.db.ls.get('jaropen', false) : qopen[k]);
+      return html`<details class="disc qg" data-qg="${k}" ${open ? raw('open') : ''}><summary ${attr || ''}><span class="lbl">${label}</span><span class="lbl qn" data-qn="${k}">${n ? n + ' MARKED' : ''}</span>${icon('down')}</summary>${body}</details>`; };
+    const paintCounts = () => $$('[data-qn]', s.el).forEach(e => { const n = counts[e.dataset.qn](); e.textContent = n ? n + ' MARKED' : ''; });
     const totalNow = () => (fp ? d.timing.steepS || d.timing.totalS : d.timing.totalS) || 0;
     const bmRows = () => html`${notes.map(n => html`<div class="bmrow"><span class="bmn"><i class="${U.pat(U.notePat(n))}"></i>${n}</span><div class="tri" role="group" aria-label="${n}">${['found', 'faint', 'missed'].map(v => html`<button type="button" class="${v}" data-bm="${n}|${v}" aria-pressed="${String(d.bagMatch[n] === v)}">${v[0].toUpperCase() + v.slice(1)}</button>`)}</div></div>`)}`;
     const issueChips = () => { const all = KB().issues, top = QUICK_ISSUES.map(id => all.find(x => x.id === id)).filter(Boolean), rest = all.filter(x => !QUICK_ISSUES.includes(x.id) && !(d.method === 'pourover' && BLOOM_FX.includes(x.id)));
-      return html`${(more ? top.concat(rest) : top).map(x => html`<button type="button" class="chip bad" data-is="${x.id}" aria-pressed="${String(d.issues.includes(x.id))}">${x.label}</button>`)}<button type="button" class="chip" data-more="1" aria-expanded="${String(more)}">${more ? 'Fewer' : 'More'}</button><button type="button" class="chip jart" data-jartoggle="1" aria-expanded="${String(exact)}" aria-controls="q-jar">How was it, exactly?</button>`; };
-    const form = () => html`<p class="lbl rhead">BREWED ${hmq(d.at)} · ${mLabel(d.method).toUpperCase()} · ${d.doseG} G → ${d.waterG} G</p>
+      return html`${(more ? top.concat(rest) : top).map(x => html`<button type="button" class="chip bad" data-is="${x.id}" aria-pressed="${String(d.issues.includes(x.id))}">${x.label}</button>`)}<button type="button" class="chip" data-more="1" aria-expanded="${String(more)}">${more ? 'Fewer' : 'More'}</button>`; };
+    const form = () => html`<p class="lbl rhead qbag">${bean.name}</p><p class="lbl rhead">BREWED ${hmq(d.at)} · ${mLabel(d.method).toUpperCase()} · ${d.doseG} G → ${d.waterG} G</p>
       <section class="qsec"><div class="lbl">HOW MUCH YOU LIKED IT</div>${scoreHtml(d.rating)}</section>
       <section class="qsec"><div class="lbl">TOTAL TIME FROM YOUR SCALE</div>
         <div class="trow"><label class="tlab" for="q-total">${fp ? 'Steep finished' : d.method === 'aeropress' ? 'Press done' : 'Drawdown finished'}</label><input id="q-total" class="tinput" type="text" inputmode="numeric" autocomplete="off" placeholder="0:00" aria-label="Total time in minutes and seconds" value="${totalNow() ? C().fmtTime(totalNow()) : ''}"></div>
         <div class="chips" id="q-chips" role="group" aria-label="Quick total times">${totalChips(d.method).map(v => html`<button type="button" class="chip" data-tt="${v}" aria-pressed="${String(totalNow() === v)}">${C().fmtTime(v)}</button>`)}</div>
-        <button type="button" class="qhint" id="q-hint" data-hint="1" hidden></button>
-        ${d.method === 'pourover' ? html`<div class="chips qbloom" id="q-bloom" role="group" aria-label="How the bloom went">${bloomFxChips(d)}</div>` : ''}</section>
-      ${notes.length ? html`<section class="qsec"><div class="lbl">THE BAG’S NOTES</div><div id="q-bm">${bmRows()}</div></section>` : ''}
-      <section class="qsec"><div class="lbl">ANYTHING OFF?</div><div class="chips" id="q-is">${issueChips()}</div><div class="jar" id="q-jar" ${exact ? '' : raw('hidden')}>${jarRows(d)}</div></section>
-      <section class="qsec"><label class="field"><span>One line</span><input type="text" id="q-note" maxlength="140" autocomplete="off" placeholder="Anything worth remembering" value="${d.comment}"></label></section>`;
+        <button type="button" class="qhint" id="q-hint" data-hint="1" hidden></button></section>
+      <div class="qgroups">
+      ${d.method === 'pourover' ? group('bloom', 'BLOOM', html`<div class="chips qbloom" id="q-bloom" role="group" aria-label="How the bloom went">${bloomFxChips(d)}</div>`) : ''}
+      ${notes.length ? group('notes', 'THE BAG’S NOTES', html`<div id="q-bm">${bmRows()}</div>`) : ''}
+      ${group('off', 'ANYTHING OFF?', html`<div class="chips" id="q-is">${issueChips()}</div>`)}
+      ${group('jar', 'HOW WAS IT, EXACTLY?', html`<div class="jar" id="q-jar">${jarRows(d)}</div>`, raw('data-jartoggle="1"'))}
+      ${group('line', 'ONE LINE', html`<label class="field"><span>One line</span><input type="text" id="q-note" maxlength="140" autocomplete="off" placeholder="Anything worth remembering" value="${d.comment}"></label>`)}
+      </div>`;
     const foot = html`<button class="btn primary block" data-a="save" data-quiet>Save</button><div class="qrow"><button class="tbtn" data-a="more">More detail</button><button class="tbtn" data-a="idk">I don’t remember</button><button class="tbtn danger" data-a="discard" data-quiet>Discard</button></div>`;
-    const s = sheet({ title: 'How was the ' + bean.name + '?', cls: 'quick', body: form(), footer: foot, onClose: () => { if (!handled) A().dismissPending(brew.id); A().refresh(); } });
+    const s = sheet({ title: 'How was it?', cls: 'quick', body: form(), footer: foot, onClose: () => { if (!handled) A().dismissPending(brew.id); A().refresh(); } });
     watch(s.el, draft);
+    /* toggle does not bubble: listen on each group, and remember what was left open (the exact rows share the full sheet's setting) */
+    $$('[data-qg]', s.el).forEach(g => { let was = g.open; g.addEventListener('toggle', () => {
+      if (g.open === was) return; was = g.open; const k = g.dataset.qg;
+      if (k === 'jar') B.db.ls.set('jaropen', g.open); else { if (g.open) qopen[k] = 1; else delete qopen[k]; B.db.ls.set('qopen', qopen); }
+      if (g.open) g.scrollIntoView({ block: 'nearest' });
+    }); });
     const paintScore = () => { $('#r-score', s.el).outerHTML = scoreHtml(d.rating).s; };
     /* a pour over far off its target time offers the matching issue in one tap, never pre-selected */
     const paintHint = () => {
@@ -360,7 +376,6 @@
       else if (t.dataset.bm) { const [n, v] = t.dataset.bm.split('|'); d.bagMatch[n] = d.bagMatch[n] === v ? null : v; set($('#q-bm', s.el), bmRows()); }
       else if (t.dataset.is) { const id = t.dataset.is; d.issues = d.issues.includes(id) ? d.issues.filter(x => x !== id) : [...d.issues, id]; t.setAttribute('aria-pressed', d.issues.includes(id)); if (t.dataset.hint) set($('#q-is', s.el), issueChips()); paintHint(); }
       else if (t.dataset.more) { more = !more; set($('#q-is', s.el), issueChips()); }
-      else if (t.dataset.jartoggle) { exact = !exact; B.db.ls.set('jaropen', exact); t.setAttribute('aria-expanded', String(exact)); $('#q-jar', s.el).hidden = !exact; if (exact) $('#q-jar', s.el).scrollIntoView({ block: 'nearest' }); haptic(6); }
       else if (t.dataset.jar) { setJar(d, t.dataset.jar, s.el); haptic(6); }
       else if (t.dataset.tt) { const v = +t.dataset.tt; setTotal(v); $('#q-total', s.el).value = C().fmtTime(v); haptic(6); paintHint(); }
       else if (t.dataset.a === 'save') {
@@ -370,6 +385,7 @@
         tidy(); d.pending = false; d.rating = null; await A().saveBrew(d); draft.done(); done(() => toast('Logged without a rating.'));
       } else if (t.dataset.a === 'more') { tidy(); done(() => openRate(d, true)); }
       else if (t.dataset.a === 'discard') { done(() => A().deleteBrewUndo(d.id, 'Brew discarded.')); }
+      paintCounts();
     });
     s.el.addEventListener('keydown', e => {
       const st = e.target.closest('.cups'); if (!st || !/Arrow/.test(e.key)) return; e.preventDefault();
@@ -378,7 +394,7 @@
     s.el.addEventListener('input', e => {
       const t = e.target;
       if (t.id === 'q-total') { t.value = digitsToTime(t.value); setTotal(timeToS(t.value) || 0); paintHint(); }
-      else if (t.id === 'q-note') d.comment = t.value;
+      else if (t.id === 'q-note') { d.comment = t.value; paintCounts(); }
     });
     paintHint();
     return s;
@@ -386,7 +402,7 @@
 
   /* ---------- add / edit bag ---------- */
   const SHOP_FOR = { pourover: 'Pour over', frenchpress: 'French press', aeropress: 'AeroPress', drip: 'Drip machine', espresso: 'Espresso', chemex: 'Chemex' };
-  function openBeanForm(bean) {
+  function openBeanForm(bean, opts) {
     const S = A().state, isNew = !bean, kb = KB();
     const d = bean ? clone(bean) : { id: B.db.uid(), createdAt: Date.now(), status: 'active', photoIds: [], varieties: [], bagNotes: [], favourite: false, roastLevel: '', shopGrind: null, openedDate: B.ui.dateStr() };
     let pending = [], removed = [];
@@ -420,10 +436,11 @@
       ? html`<datalist id="dl-country">${Object.keys(kb.origins).map(c => html`<option value="${c}">`)}</datalist>${d.components.map(compCard)}${d.components.length < 5 ? html`<button type="button" class="btn sm" data-a="addc">${icon('plus')} Add component</button>` : ''}`
       : html`<div class="grid2"><label class="field"><span>Country</span><input type="text" list="dl-country" data-f="country" value="${d.country || ''}"><datalist id="dl-country">${Object.keys(kb.origins).map(c => html`<option value="${c}">`)}</datalist></label>
         <label class="field"><span>Region</span><input type="text" list="dl-region" data-f="region" value="${d.region || ''}"><datalist id="dl-region">${(origin().subregions || []).map(c => html`<option value="${c}">`)}</datalist></label></div>
-      <div class="grid2"><label class="field"><span>Producer</span><input type="text" data-f="producer" value="${d.producer || ''}"></label><label class="field"><span>Farm or washing station</span><input type="text" data-f="station" value="${d.station || ''}"></label></div>
+      <label class="field"><span>Process</span><select data-f="process"><option value="">Not sure</option>${Object.keys(kb.processes).map(p => html`<option ${p === d.process ? raw('selected') : ''}>${p}</option>`)}${d.process && !kb.processes[d.process] ? html`<option selected>${d.process}</option>` : ''}</select></label>`);
+    /* the finer single-origin fields live under More details (blend components carry their own) */
+    const originMore = () => (mode === 'blend' ? '' : html`<div class="grid2"><label class="field"><span>Producer</span><input type="text" data-f="producer" value="${d.producer || ''}"></label><label class="field"><span>Farm or washing station</span><input type="text" data-f="station" value="${d.station || ''}"></label></div>
       ${chipField('varieties', 'Varieties', Object.keys(kb.varieties), 'Add a variety')}
-      <div class="grid2"><label class="field"><span>Process</span><select data-f="process"><option value="">Not sure</option>${Object.keys(kb.processes).map(p => html`<option ${p === d.process ? raw('selected') : ''}>${p}</option>`)}${d.process && !kb.processes[d.process] ? html`<option selected>${d.process}</option>` : ''}</select></label>
-        <label class="field"><span>Altitude (m)</span><input type="number" inputmode="numeric" data-f="altitudeM" value="${d.altitudeM || ''}"></label></div>`);
+      <label class="field"><span>Altitude (m)</span><input type="number" inputmode="numeric" data-f="altitudeM" value="${d.altitudeM || ''}"></label>`);
     const setMode = m => {
       if (m === mode) return;
       if (m === 'blend') {
@@ -435,7 +452,7 @@
       }
       mode = m; $$('[data-ok]', s.el).forEach(b => b.setAttribute('aria-pressed', String(b.dataset.ok === m))); redrawOrigin();
     };
-    const redrawOrigin = () => set($('#origin-block', s.el), originBlock());
+    const redrawOrigin = () => { set($('#origin-block', s.el), originBlock()); set($('#origin-more', s.el), originMore()); };
     const sgBody = () => {
       const k = kind(), sg = d.shopGrind || {};
       if (k === 'numeric') return html`<div class="grid2"><label class="field"><span>Setting</span><input type="number" inputmode="decimal" data-sg="value" value="${sg.value == null ? '' : sg.value}"></label><label class="field"><span>Grinder</span><select data-sg="grinder">${grinders.map(g => html`<option ${g.name === (sg.grinder || 'Café grinder') ? raw('selected') : ''}>${g.name}</option>`)}</select></label></div>`;
@@ -454,13 +471,15 @@
       <div id="origin-block">${originBlock()}</div>
       <div class="grid2"><label class="field"><span>Roast level</span><select data-f="roastLevel"><option value="">Not sure</option>${Object.entries(kb.roastLevels).map(([k, v]) => html`<option value="${k}" ${k === d.roastLevel ? raw('selected') : ''}>${v.label}</option>`)}</select></label>
         <label class="field"><span>Roast date</span><input type="date" data-f="roastDate" value="${d.roastDate || ''}"></label></div>
-      <label class="field"><span>Opened</span><input type="date" data-f="openedDate" value="${d.openedDate || ''}"></label>
       ${chipField('bagNotes', 'Notes on the bag', noteList, 'Add a note, like peach')}
-      <div class="grid3"><label class="field"><span>Weight g</span><input type="number" inputmode="numeric" data-f="weightG" value="${d.weightG || ''}"></label><label class="field"><span>Price</span><input type="number" inputmode="decimal" data-f="price" value="${d.price || ''}"></label><label class="field"><span>Bought at</span><input type="text" data-f="boughtFrom" value="${d.boughtFrom || ''}"></label></div>
-      <div class="field"><span>Style</span><div class="chips" id="f-style" role="group" aria-label="Coffee style">${styleChips()}</div></div>
       <div class="field"><span>How the café ground it</span><div class="seg" role="group" aria-label="Grind record">${[['none', 'Whole'], ['numeric', 'Setting'], ['descriptor', 'Describe'], ['shop', 'Ground for']].map(([k, l]) => html`<button type="button" data-sgk="${k}" aria-pressed="${String(kind() === k)}">${l}</button>`)}</div><div id="sg" style="margin-top:12px">${sgBody()}</div></div>
+      <div class="field"><span>Style</span><div class="chips" id="f-style" role="group" aria-label="Coffee style">${styleChips()}</div></div>
+      <details class="disc" id="f-more" ${opts && opts.more ? raw('open') : ''}><summary><span class="lbl">MORE DETAILS</span>${icon('down')}</summary>
+      <div id="origin-more">${originMore()}</div>
+      <label class="field"><span>Opened</span><input type="date" data-f="openedDate" value="${d.openedDate || ''}"></label>
+      <div class="grid3"><label class="field"><span>Weight g</span><input type="number" inputmode="numeric" data-f="weightG" value="${d.weightG || ''}"></label><label class="field"><span>Price</span><input type="number" inputmode="decimal" data-f="price" value="${d.price || ''}"></label><label class="field"><span>Bought at</span><input type="text" data-f="boughtFrom" value="${d.boughtFrom || ''}"></label></div>
       <label class="field"><span>Next bag note</span><textarea data-f="nextBagNote" rows="2" placeholder="Next bag: ask the café for a V60 grind">${d.nextBagNote || ''}</textarea></label>
-      <label class="field"><span>Notes</span><textarea data-f="notes">${d.notes || ''}</textarea></label>`;
+      <label class="field"><span>Notes</span><textarea data-f="notes">${d.notes || ''}</textarea></label></details>`;
     /* another tab may have saved this bag since the form opened: apply only what was changed here on top of what is stored now */
     async function mergeBag() {
       const cur = before && await B.db.get('beans', d.id);
@@ -523,6 +542,7 @@
         try { await A().saveBean(await mergeBag(), pending.map(p => p.rec), removed); }
         catch (err) { toast('Could not save. Storage may be full. Free some space or remove the photo.'); return; }
         pending.forEach(p => URL.revokeObjectURL(p.url)); pending = [];
+        if (isNew) A().onBagAdded(d.id);
         toast('Saved.'); s.close();
       }
     });

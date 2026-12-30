@@ -172,3 +172,56 @@ test('CORS preflight and origins', async () => {
   const evilGet = await fetch(BASE + '/health', { headers: { Origin: 'https://evil.example' } });
   assert.equal(evilGet.headers.get('access-control-allow-origin'), null);
 });
+
+const allRecords = async () => (await (await call('/export')).json()).records;
+
+test('a timestamp far in the future is set to server time and stays editable', async () => {
+  const before = Date.now();
+  await sync({ since: 0, changes: [rec('beans', 'fut', 9e15, { name: 'bad clock' })] });
+  const stored = (await allRecords()).find((c) => c.id === 'fut');
+  assert.ok(stored.updatedAt >= before && stored.updatedAt <= Date.now(), 'clamped to now: ' + stored.updatedAt);
+  await new Promise((r) => setTimeout(r, 5));
+  await sync({ since: 0, changes: [rec('beans', 'fut', Date.now(), { name: 'corrected' })] });
+  assert.equal((await allRecords()).find((c) => c.id === 'fut').data.name, 'corrected');
+  const slight = Date.now() + 60000;
+  await sync({ since: 0, changes: [rec('beans', 'near', slight)] });
+  assert.equal((await allRecords()).find((c) => c.id === 'near').updatedAt, slight, 'small skew is kept');
+});
+
+test('the query count stays under the free D1 cap, even for the largest batch', async () => {
+  const now = Date.now();
+  const big = await call('/sync', { method: 'POST', body: { since: 1e15, changes: Array.from({ length: 1000 }, (_, i) => rec('beans', 'q' + i, now)) } });
+  assert.equal(big.status, 200);
+  assert.ok(Number(big.headers.get('x-d1-queries')) <= 10, 'queries ' + big.headers.get('x-d1-queries'));
+  // about 1.9 MB of records is split over several inserts in one transaction
+  const heavy = await call('/sync', { method: 'POST', body: { since: 1e15, changes: Array.from({ length: 19 }, (_, i) => rec('beans', 'h' + i, now, { notes: 'x'.repeat(100000) })) } });
+  assert.equal(heavy.status, 200);
+  assert.ok(Number(heavy.headers.get('x-d1-queries')) <= 12);
+  const all = await allRecords();
+  assert.equal(all.filter((c) => c.id.startsWith('q') || /^h\d+$/.test(c.id)).length, 1019);
+});
+
+test('a batch with one bad change writes nothing', async () => {
+  const r = await sync({ since: 0, changes: [rec('beans', 'partial1', Date.now()), rec('beans', 'bad id', Date.now())] });
+  assert.equal(r.status, 400);
+  assert.match(r.json.error, /^change 1:/);
+  assert.ok(!(await allRecords()).some((c) => c.id === 'partial1'));
+});
+
+test('a pull page is limited by size and still delivers everything', async () => {
+  const now = Date.now();
+  const start = (await sync({ since: 1e15, changes: [] })).json.seq;
+  for (let k = 0; k < 4; k++) await sync({ since: 1e15, changes: Array.from({ length: 8 }, (_, i) => rec('beans', 'big' + k + '_' + i, now, { notes: 'y'.repeat(200000) })) });
+  let since = start, seen = 0, pages = 0, more = true;
+  while (more && pages < 10) {
+    const p = (await sync({ since, changes: [] })).json;
+    seen += p.changes.length; since = p.nextSince; more = p.more; pages++;
+  }
+  assert.equal(seen, 32);
+  assert.ok(pages >= 2, 'pages ' + pages);
+});
+
+test('photos are served with nosniff', async () => {
+  await call('/photos/sn', { method: 'PUT', raw: new Uint8Array([0xff, 0xd8, 0xff, 0]), headers: { 'Content-Type': 'image/jpeg' } });
+  assert.equal((await call('/photos/sn')).headers.get('x-content-type-options'), 'nosniff');
+});

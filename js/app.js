@@ -70,8 +70,10 @@
   async function migrateBlends() {
     for (const b of state.beans) {
       if (b.sample) continue;
-      const comps = C().parseBlend(b, KB().origins); if (!comps) continue;
-      b.blend = true; b.components = comps; await db.put('beans', b);
+      try {
+        const comps = C().parseBlend(b, KB().origins); if (!comps) continue;
+        b.blend = true; b.components = comps; await db.put('beans', b);
+      } catch (e) { /* one odd bag never stops the app */ }
     }
   }
   /* A bag (or cup) whose notes were saved as one string, "Orange Marmalade + Macadamia Nuts + Milk Chocolate", becomes separate notes once.
@@ -95,7 +97,9 @@
       br.tasted = next; await db.put('brews', br);
     }
   }
-  async function load() { [state.beans, state.brews] = await Promise.all([db.all('beans'), db.all('brews')]); state.settings = db.settings.get(); await migrateBlends(); await migrateNotes(); }
+  async function load() { [state.beans, state.brews] = await Promise.all([db.all('beans'), db.all('brews')]); state.settings = db.settings.get();
+    for (const m of [migrateBlends, migrateNotes]) { try { await m(); } catch (e) { console.warn('migration skipped', e); } }
+  }
   A.migrateNotes = migrateNotes;
 
   /* ---------- theme ---------- */
@@ -106,7 +110,7 @@
   }
 
   /* ---------- shared bits ---------- */
-  const sq = (bean, cls = 'sq') => { const ph = bean && bean.photoIds && bean.photoIds[0]; return html`<span class="${cls} ${U.bagPatCls(bean)}" ${ph ? raw('data-photo="' + ph + '" data-kind="thumb"') : ''}></span>`; };
+  const sq = (bean, cls = 'sq') => { const ph = bean && bean.photoIds && bean.photoIds[0]; return html`<span class="${cls} ${U.bagPatCls(bean)}" ${ph ? html`data-photo="${ph}" data-kind="thumb"` : ''}></span>`; };
   const flavDots = b => html`<span class="fdots" aria-hidden="true">${[...I().tastedSet(b)].slice(0, 4).map(n => html`<i class="${U.pat(U.notePat(n))}"></i>`)}</span>`;
   const gOf = v => String(Math.round(v * 10) / 10);
   /* the recipe line of a cup: 18 g · 300 g · 3:15 */
@@ -208,9 +212,10 @@
   const waitingPending = () => pendings().find(b => flags()[b.id] === 1);
   /* after 24 h an unanswered prompt gives up: the brew stays, unrated */
   async function expirePending() {
-    for (const b of pendings()) if (Date.now() - b.at > PEND_MAX) { b.pending = false; await A.saveBrew(b); flag(b.id, null); }
+    /* Expiry is local only: no new updatedAt and nothing queued for sync, so a rating made on another device always wins. */
+    for (const b of pendings()) if (Date.now() - b.at > PEND_MAX) { b.pending = false; await db.put('brews', b, { silent: true }); flag(b.id, null); }
   }
-  A.dismissPending = id => { if (!flags()[id]) flag(id, 1); };
+  A.dismissPending = id => { if (!flags()[id] && state.brews.some(b => b.id === id && b.pending)) flag(id, 1); };
   A.openQuick = (b, o) => B.rate.openQuick(b, o);
   A.currentBean = () => currentBean();
   A.palNow = () => palNow(); A.palOn = () => palOn();
@@ -227,7 +232,7 @@
   const schedHtml = (sc, method) => html`<div class="sched" role="table" aria-label="Pour schedule">${sc.rows.map((r, i) => html`<div class="sr2${i === 0 && method === 'pourover' ? ' bl' : ''}" role="row"><time>${C().fmtTime(r.atS)}</time><b>${r.label}</b><span class="add">${r.addG != null ? '+' + r.addG + ' g' : ''}</span><span class="tot">${r.toG != null ? '→ ' + r.toG + ' g' : ''}</span><span class="wt">${r.waitS != null ? waitText(r.waitS) : r.after}</span></div>`)}<div class="send">${sc.end}</div></div>`;
   const methodText = (method, brewer) => { const l = mLabel(method).toUpperCase(); return brewer && brewer.toUpperCase() !== l ? l + ' · ' + brewer.toUpperCase() : l; };
   /* the one visible line whenever an adjusted recipe exists for this bag; tapping it opens the reasons */
-  const adjLine = (ad, on, name) => html`<button class="adj${on ? '' : ' off'}" data-act="adapt-sheet" aria-label="${on ? 'Adjusted for ' + name + ': ' + ad.summary + '. See why' : 'Adjustment for ' + name + ' is off. See it'}"><span class="adjt"><span class="lbl">${on ? 'ADJUSTED FOR ' + name.toUpperCase() : 'STANDARD RECIPE · ADJUSTMENT OFF'}</span><span class="adjs">${on ? ad.summary : 'Tap to see what it would change'}</span></span>${icon('down')}</button>`;
+  const adjLine = (ad, on, name) => html`<button class="adj${on ? '' : ' off'}" data-act="adapt-sheet" aria-label="${on ? 'Adjusted for ' + name + ': ' + ad.summary + '. See why' : 'Adjustment for ' + name + ' is off. See it'}"><span class="adjt"><span class="lbl">${on ? html`ADJUSTED<span class="adjfor"> FOR ${name.toUpperCase()}</span>` : html`STANDARD<span class="adjfor"> RECIPE · ADJUSTMENT OFF</span>`}</span><span class="adjs">${on ? ad.summary : 'Tap to see what it would change'}</span></span>${icon('down')}</button>`;
   /* the palate version of that line: shown only for a bag with no history, when the ratio has been nudged toward his usual strength */
   const palLine = pn => html`<button class="adj pal" data-act="palate-sheet" aria-label="Set to your usual strength, ${fmtR(pn.to)}. See why"><span class="adjt"><span class="lbl">YOUR TASTE</span><span class="adjs">Set to your usual strength, ${fmtR(pn.to)}</span></span>${icon('down')}</button>`;
   const rcard = (o, ro) => html`<div class="rhdr">${ro ? html`<span class="mchip static">${methodText(o.method, o.brewer)}</span>` : html`<button class="mchip" data-act="method-sheet" aria-label="Method and brewer: ${methodText(o.method, o.brewer)}. Change">${methodText(o.method, o.brewer)}${icon('down')}</button>`}
@@ -262,7 +267,6 @@
     const live = livePending(); if (live) return brewingView(live);
     const noBags = !state.beans.length, wait = waitingPending();
     return html`<section class="hero-dots bw">
-        ${wait ? html`<div class="pbanner" id="b-banner"><span>Your ${hm(wait.at)} brew is waiting for a rating</span><span class="pb"><button class="tbtn" data-act="rate-now" data-v="${wait.id}">Rate</button><button class="tbtn" data-act="banner-dismiss" data-v="${wait.id}">Dismiss</button></span></div>` : ''}
         ${state.beans.some(b => b.sample) ? html`<div class="samplebar"><span>Sample bags, not yours.</span><button class="btn sm" data-act="remove-sample">Remove</button></div>` : ''}
         ${noBags ? html`<div class="prompt">${U.mug(true)}<div class="stack"><button class="btn primary sm" data-act="add-bag">Add your first bag</button><button class="btn sm" data-act="load-sample">Try sample data</button></div></div>` : ''}
         <div id="b-cart"></div>
@@ -270,7 +274,8 @@
         <div class="chips amtchips" role="group" aria-label="Quick volumes">${[250, 300, 350, 500].map(v => html`<button class="chip" data-act="vol-set" data-v="${v}" aria-pressed="${pr(v === draft.ml)}">${v}</button>`)}</div>
         <div class="rcard" id="b-card"></div>
       </section>
-      <div class="actionbar"><button class="btn primary block" data-act="brewing-now">Brewing now</button>${scaleFirst() ? html`<button class="tbtn sm" data-act="start">Use the in-app timer</button>` : ''}</div>`;
+      <div class="actionbar"><button class="btn primary block" data-act="brewing-now">Brewing now</button>
+        ${wait || scaleFirst() ? html`<div class="abrow">${wait ? html`<span class="pbanner" id="b-banner"><button class="tbtn sm" data-act="rate-now" data-v="${wait.id}">Rate the ${hm(wait.at)} brew</button><button class="pbx" data-act="banner-dismiss" data-v="${wait.id}" aria-label="Dismiss the reminder to rate the ${hm(wait.at)} brew">${icon('close')}</button></span>` : ''}${scaleFirst() ? html`<button class="tbtn sm" data-act="start">${wait ? 'In-app timer' : 'Use the in-app timer'}</button>` : ''}</div>` : ''}</div>`;
   }
   function setVol(ml) {
     ml = clamp(Math.round(ml), 100, 1000); if (ml === draft.ml) return;
@@ -288,6 +293,8 @@
     let grindText = p.bean && p.bean.shopGrind ? 'Ground at the café: ' + C().shopText(p.bean.shopGrind).replace(/^for /, 'for ') + '.' : g.reason;
     if (g.ask) grindText += ' ' + g.ask; else if (g.source !== 'shop' && g.clicks != null) grindText += ' ' + g.clicks + ' ' + (g.grinder.unit === 'clicks' ? 'clicks' : 'on the dial') + ' at home.';
     set($('#b-card'), rcard({ method: p.method, brewer: draft.brewer, doseG: p.doseG, waterG: p.waterG, ratio: p.ratio, tempC: p.tempC, schedule: p.schedule, grindText, adapt: p.adapt, adaptOn: p.adaptOn, palate: p.palate, bnote: p.bnote, beanName: p.bean ? p.bean.name.replace(/\s*\(.*\)\s*$/, '') : '' }, false));
+    /* extra lines (banner, prompt, sample bar, adjusted line, roast note) switch Brew to its compact spacing so it still fits without scrolling */
+    $('.bw').classList.toggle('tight', !!($('#b-banner') || !state.beans.length || state.beans.some(b => b.sample) || p.adapt || p.palate || p.bnote || (p.bean && C().isBlend(p.bean))));
     saveDraft();
   }
   function newBrew(p) {
@@ -438,7 +445,7 @@
     const last = {}; state.brews.forEach(x => { if (x.at > (last[x.beanId] || 0)) last[x.beanId] = x.at; });
     const act = active().filter(hit).sort((a, c) => (last[c.id] || c.createdAt || 0) - (last[a.id] || a.createdAt || 0)), fin = state.beans.filter(b => off(b) && hit(b)).sort((a, c) => offAt(c) - offAt(a));
     const tile = b => { const d = days(b), ph = b.photoIds && b.photoIds[0], bl = C().isBlend(b), left = I().beanStats(b, state.brews).remaining;
-      return html`<a class="tile ${U.bagPatCls(b)}${bl ? ' blend' : ''}" href="#/bean/${b.id}" data-lp="${b.id}" ${ph ? raw('data-photo="' + ph + '" data-kind="thumb"') : ''}>
+      return html`<a class="tile ${U.bagPatCls(b)}${bl ? ' blend' : ''}" href="#/bean/${b.id}" data-lp="${b.id}" ${ph ? html`data-photo="${ph}" data-kind="thumb"` : ''}>
         <span class="t-top"><span class="plate lbl">${b.roaster || ''}</span>${b.favourite ? html`<span class="fav">${icon('heart')}</span>` : ''}</span>
         <span class="t-mid">${bl ? html`<span class="plate lbl bltag">BLEND</span>` : ''}<span class="plate t-origin">${C().originText(b) || b.name}</span><span class="plate t-sub">${bl ? b.name : [b.region, b.process].filter(Boolean).join(' · ') || (b.country ? b.name : '')}</span></span>
         <span class="t-bot">${d != null ? html`<span class="plate t-days"><span class="n">${d}</span><span class="lbl">DAYS</span></span>` : html`<span class="plate lbl">NO ROAST DATE</span>`}
@@ -706,11 +713,24 @@
     },
     import: () => $('#import-file').click(),
     'load-sample': async () => { const s = db.sample(); await db.putMany('beans', s.beans); await db.putMany('brews', s.brews); await load(); toast('Sample notebook loaded.'); if (location.hash === '#/' || !location.hash) A.rerender(); else location.hash = '#/'; },
-    'remove-sample': async () => { for (const b of state.brews.filter(x => x.sample)) await db.del('brews', b.id); for (const b of state.beans.filter(x => x.sample)) await db.del('beans', b.id); await reloadAll(); toast('Sample data removed.'); },
+    'remove-sample': async () => {
+      let kept = 0;
+      for (const b of state.brews.filter(x => x.sample)) await db.del('brews', b.id);
+      for (const bag of state.beans.filter(x => x.sample)) {
+        /* a cup you brewed yourself on a sample bag is real: keep it and remember the bag's name on it */
+        for (const c of state.brews.filter(x => !x.sample && x.beanId === bag.id)) { c.beanName = bag.name; c.beanRoaster = bag.roaster || ''; await db.put('brews', c); kept++; }
+        for (const p of await db.byIndex('photos', 'beanId', bag.id)) await db.del('photos', p.id);
+        await db.del('beans', bag.id);
+      }
+      await reloadAll();
+      toast(kept ? 'Sample data removed. ' + (kept === 1 ? 'Your own cup stays' : 'Your ' + kept + ' own cups stay') + ' in the Journal with the bag name.' : 'Sample data removed.');
+    },
     erase: async () => {
       if (!(await B.ui.confirm({ title: 'Erase everything?', text: 'All bags, cups, photos and settings in Bloom will be deleted from this device.', ok: 'Continue' }))) return;
       if (!(await B.ui.confirm({ title: 'Really erase it all?', text: 'This cannot be undone. Export first if you want a copy.', ok: 'Erase everything' }))) return;
-      await db.eraseAll(); location.hash = '#/'; location.reload();
+      try { await db.eraseAll(() => toast('Close Bloom\u2019s other tabs to finish erasing.')); }
+      catch (e) { toast('Nothing was erased. Close other Bloom tabs and try again.'); return; }
+      location.hash = '#/'; location.reload();
     }
   });
 
@@ -733,16 +753,23 @@
     if (name !== '' && keepOn) { keepOn = false; dropLock(); B.sound && B.sound.hold('keep', false); }
     topbar(name, parts.slice(1));
     main.dataset.screen = views[name] ? name || 'brew' : 'brew';
-    set(main, (views[name] || brewView)());
+    try { set(main, (views[name] || brewView)()); }
+    catch (e) { if (name === 'settings') throw e; set(main, problemView(e)); current = { name, path: parts.join('/') }; return; }
     const tab = ['bean'].includes(name) ? 'shelf' : name;
     $$('.tab').forEach(t => t.setAttribute('aria-current', t.dataset.tab === tab ? 'page' : 'false'));
     $('#app').classList.toggle('wide', name === 'insights');
     B.ui.lazy(main, scope);
-    if (!name) brewOut();
+    if (!name) { try { brewOut(); } catch (e) { set(main, problemView(e)); } }
     if (name === 'settings') afterSettings();
     if (name === 'learn' && !parts[1] && B.globe) B.globe.mount(main, scope);
     if (keepScroll) window.scrollTo(0, y); else if (name !== current.name || parts.join('/') !== current.path) window.scrollTo(0, 0);
     current = { name, path: parts.join('/') };
+  }
+  /* something in the notebook could not be shown: say what, and keep the way out (export, Settings) open */
+  function problemView(e) {
+    console.warn(e);
+    return emptyBlock('cup', 'Bloom could not show this screen. Your notebook is still on this device. Problem: ' + String((e && e.message) || e).slice(0, 200),
+      html`<button class="btn primary" data-act="export" data-v="photos">Export your notebook</button><a class="btn" href="#/settings">Open Settings</a>`);
   }
   const route = () => render(false);
   A.rerender = () => render(true);
@@ -774,7 +801,11 @@
     } else if (t.dataset.g) {
       const [i, k] = t.dataset.g.split('.'), gs = state.settings.grinders; gs[+i][k] = k === 'name' ? t.value : +t.value; db.settings.set({ grinders: gs });
     } else if (t.id === 'import-file' && t.files[0]) {
-      try { const res = await db.importAll(JSON.parse(await t.files[0].text())); await reloadAll(); toast('Imported: ' + res.added + ' new, ' + res.updated + ' updated, ' + res.skipped + ' unchanged.'); }
+      try {
+        const res = await db.importAll(JSON.parse(await t.files[0].text())); await reloadAll(); toast('Imported: ' + res.added + ' new, ' + res.updated + ' updated, ' + res.skipped + ' unchanged.');
+        if (res.repaired) toast(res.repaired + (res.repaired === 1 ? ' record was' : ' records were') + ' repaired: unsafe id or future date.');
+        if (res.badPhotos) toast(res.badPhotos + (res.badPhotos === 1 ? ' photo' : ' photos') + ' could not be read and ' + (res.badPhotos === 1 ? 'was' : 'were') + ' skipped.');
+      }
       catch (err) { toast(err.message || 'That file could not be imported.'); }
       t.value = '';
     }
@@ -784,11 +815,14 @@
   async function boot() {
     set($('#tabs'), html`${TABS.map(([h, l, k]) => html`<a class="tab" data-tab="${k}" href="#/${h}">${icon(k)}<span>${l}</span></a>`)}`);
     applyTheme(db.ls.get('theme', 'auto'));
-    try { await load(); } catch (e) { set($('#main'), emptyBlock('cup', 'Bloom needs browser storage to keep your notebook. Try a normal (not private) window.', '')); return; }
-    await expirePending();
+    try { await db.open(); }
+    catch (e) { set($('#main'), emptyBlock('cup', 'Bloom needs browser storage to keep your notebook. Try a normal (not private) window.', '')); return; }
     window.addEventListener('hashchange', route);
-    route();
-    maybePrompt();
+    let problem = null;
+    try { await db.repair(); } catch (e) { console.warn('repair skipped', e); }
+    try { await load(); await expirePending(); } catch (e) { problem = e; }
+    if (problem && location.hash !== '#/settings') { topbar('', []); set($('#main'), problemView(problem)); }
+    else { route(); maybePrompt(); }
     if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js').catch(() => {});
   }
   boot();

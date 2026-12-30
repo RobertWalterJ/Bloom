@@ -71,7 +71,10 @@
         totalS: laps.length ? laps[laps.length - 1].atS : e, steepS: plan.method === 'frenchpress' ? (find('Plunged') || e) : 0 };
       if (plan.method === 'frenchpress') timing.totalS = timing.steepS;
       s.close();
-      setTimeout(() => openQuick(Object.assign({}, plan.draft, { timing, at: Date.now() }), { fresh: true }), 220);
+      /* the timed brew is saved as pending straight away, so closing the follow-up never loses it */
+      const brew = Object.assign({}, plan.draft, { timing, at: Date.now(), pending: true });
+      const saved = A().saveBrew(brew).then(() => true, () => { toast('Could not save that brew. Storage may be full.'); return false; });
+      setTimeout(() => saved.then(() => openQuick(brew)), 220);
     }
     s.el.addEventListener('click', ev => {
       const b = ev.target.closest('[data-a]'); if (!b) return;
@@ -80,7 +83,11 @@
       else if (a === 'pause') { if (running) { base = elapsed(); running = false; releaseWake(); SND().hold('timer', false); } else { t0 = clock(); running = true; wakeOn(); SND().hold('timer', true); } buttons(); }
       else if (a === 'lap') { laps.push({ label: miles[laps.length].lap, atS: Math.round(elapsed()) }); haptic(30); buttons(); }
       else if (a === 'finish') finish();
-      else if (a === 'manual') { discard = true; s.close(); setTimeout(() => A().rate(plan.draft, true), 220); }
+      else if (a === 'manual') {
+        discard = true; s.close();
+        const brew = Object.assign({}, plan.draft, { at: Date.now(), pending: true });
+        A().saveBrew(brew).then(() => setTimeout(() => A().rate(brew, true), 220), () => toast('Could not save that brew. Storage may be full.'));
+      }
     });
     buttons(); paint();
     return s;
@@ -118,12 +125,43 @@
   }
   const SKIP_LAPS = ['Bloom ended', 'Drawdown done', 'Plunged', 'Poured', 'Pressed'];
 
+  /* ---------- drafts: whatever is typed into a rating sheet is kept until it is saved, keyed by cup, through close, tap outside and reload ---------- */
+  const DRAFT_KEYS = ['rating', 'bagMatch', 'issues', 'tasted', 'attrs', 'comment', 'timing', 'grind', 'doseG', 'waterG', 'tempC'];
+  const drafts = () => B.db.ls.get('rdraft', {}) || {};
+  const dropDraft = id => { const m = drafts(); if (m[id]) { delete m[id]; B.db.ls.set('rdraft', m); } };
+  /* returns { keep, done } for one sheet. d is the sheet's working copy; it is filled from a saved draft here. */
+  function draftFor(d) {
+    const id = d.id, rec = () => A().state.brews.find(b => b.id === id);
+    const base = (rec() || d).updatedAt || 0, saved = drafts()[id];
+    const snap = () => JSON.stringify(DRAFT_KEYS.map(k => d[k]));
+    const start = snap(); let off = false;
+    /* a draft older than a saved change (made on another device, say) is not put back */
+    if (saved && saved.data && (base <= saved.base || (rec() || d).pending)) DRAFT_KEYS.forEach(k => { if (saved.data[k] !== undefined) d[k] = saved.data[k]; });
+    const restored = snap() !== start;
+    return {
+      restored,
+      keep() {
+        if (off) return;
+        const m = drafts();
+        if (!m[id] && snap() === start) return;
+        const data = {}; DRAFT_KEYS.forEach(k => { data[k] = d[k]; });
+        m[id] = { base, at: Date.now(), data };
+        Object.keys(m).sort((a, b) => m[b].at - m[a].at).slice(20).forEach(k => delete m[k]);
+        B.db.ls.set('rdraft', m);
+      },
+      done() { off = true; dropDraft(id); },
+      again() { off = false; }
+    };
+  }
+  const watch = (el, draft) => ['click', 'input', 'change', 'keydown', 'detent'].forEach(k => el.addEventListener(k, () => draft.keep()));
+
   /* ---------- rating sheet ---------- */
   function openRate(brew, isNew, opts) {
     const S = A().state, bean = S.beans.find(b => b.id === brew.beanId) || { name: 'House recipe', bagNotes: [] };
     const d = clone(brew); d.attrs = d.attrs || {}; d.tasted = d.tasted || []; d.bagMatch = d.bagMatch || {}; d.issues = d.issues || []; d.timing = d.timing || {}; d.grind = d.grind || {};
     const ui = { fam: null, q: '' }, fp = d.method === 'frenchpress';
     d.timing.laps = d.timing.laps || [];
+    const draft = opts && opts.dx ? null : draftFor(d);
     const totalNow = () => (fp ? d.timing.steepS || d.timing.totalS : d.timing.totalS) || 0;
     const lapList = C().recipe(d.method, d.doseG || 15, d.waterG || 250, d.pourPlan).filter(s => s.lap && !SKIP_LAPS.includes(s.lap));
     const lapNow = l => (d.timing.laps.find(x => x.label === l.lap) || {}).atS || 0;
@@ -210,7 +248,9 @@
     }
     const footer = () => html`${isNew ? '' : html`<button class="btn danger" data-a="del" data-quiet>${icon('trash')} Delete</button>`}<button class="btn primary" data-a="save" data-quiet>Save and diagnose</button>`;
 
-    const s = sheet({ title: isNew ? 'Rate this cup' : 'Edit cup', full: true, body: html``, footer: html``, onClose: () => A().refresh() });
+    /* closing keeps a pending cup pending (and stops the follow-up opening by itself again) */
+    const s = sheet({ title: isNew ? 'Rate this cup' : 'Edit cup', full: true, body: html``, footer: html``, onClose: () => { A().dismissPending(d.id); A().refresh(); } });
+    let dr = draft; watch(s.el, { keep: () => { if (dr) dr.keep(); } }); if (dr && dr.restored) toast('Your unsaved notes are back.');
     const draw = () => { s.render(form()); pickerSel(); pickerRes(); };
     if (opts && opts.dx) { sync(); showDx(); } else { s.renderFooter(footer()); draw(); }
 
@@ -226,8 +266,8 @@
       else if (t.dataset.is) { const id = t.dataset.is; d.issues = d.issues.includes(id) ? d.issues.filter(x => x !== id) : [...d.issues, id]; t.setAttribute('aria-pressed', d.issues.includes(id)); }
       else if (t.dataset.a === 'save') {
         if (!d.rating) { toast('Give the cup a score first.'); return; }
-        sync(); await A().saveBrew(d); await A().afterRate(d); SND().play('cup'); isNew = false; showDx();
-      } else if (t.dataset.a === 'edit') { s.renderFooter(footer()); draw(); }
+        sync(); await A().saveBrew(d); if (dr) dr.done(); await A().afterRate(d); SND().play('cup'); isNew = false; showDx();
+      } else if (t.dataset.a === 'edit') { s.renderFooter(footer()); draw(); dr = draftFor(d); }
       else if (t.dataset.a === 'del') { await A().deleteBrewUndo(d.id); s.close(); }
     });
     s.el.addEventListener('keydown', e => {
@@ -260,11 +300,11 @@
   const BLOOM_FX = ['gassy', 'flat-bloom', 'dry-clumps'];
   const bloomFxChips = (d, cls) => BLOOM_FX.map(id => KB().issues.find(x => x.id === id)).filter(Boolean).map(x => html`<button type="button" class="chip bad ${cls || ''}" data-is="${x.id}" aria-pressed="${String(d.issues.includes(x.id))}">${x.label}</button>`);
   const hmq = at => { const t = new Date(at); return t.getHours() + ':' + String(t.getMinutes()).padStart(2, '0'); };
-  function openQuick(brew, o) {
-    o = o || {};
+  function openQuick(brew) {
     const S = A().state, bean = S.beans.find(b => b.id === brew.beanId) || { name: brew.beanName || 'House recipe', bagNotes: [] };
     const d = clone(brew); d.bagMatch = d.bagMatch || {}; d.issues = d.issues || []; d.timing = d.timing || {}; d.timing.laps = d.timing.laps || []; d.comment = d.comment || '';
-    const fresh = !!o.fresh, fp = d.method === 'frenchpress', notes = bean.bagNotes || [];
+    const draft = draftFor(d);
+    const fp = d.method === 'frenchpress', notes = bean.bagNotes || [];
     let more = false, handled = false;
     const totalNow = () => (fp ? d.timing.steepS || d.timing.totalS : d.timing.totalS) || 0;
     const bmRows = () => html`${notes.map(n => html`<div class="bmrow"><span class="bmn"><i class="${U.pat(U.notePat(n))}"></i>${n}</span><div class="tri" role="group" aria-label="${n}">${['found', 'faint', 'missed'].map(v => html`<button type="button" class="${v}" data-bm="${n}|${v}" aria-pressed="${String(d.bagMatch[n] === v)}">${v[0].toUpperCase() + v.slice(1)}</button>`)}</div></div>`)}`;
@@ -280,8 +320,9 @@
       ${notes.length ? html`<section class="qsec"><div class="lbl">THE BAG’S NOTES</div><div id="q-bm">${bmRows()}</div></section>` : ''}
       <section class="qsec"><div class="lbl">ANYTHING OFF?</div><div class="chips" id="q-is">${issueChips()}</div></section>
       <section class="qsec"><label class="field"><span>One line</span><input type="text" id="q-note" maxlength="140" autocomplete="off" placeholder="Anything worth remembering" value="${d.comment}"></label></section>`;
-    const foot = html`<button class="btn primary block" data-a="save" data-quiet>Save</button><div class="qrow"><button class="tbtn" data-a="more">More detail</button><button class="tbtn" data-a="idk">I don’t remember</button>${fresh ? '' : html`<button class="tbtn danger" data-a="discard" data-quiet>Discard</button>`}</div>`;
-    const s = sheet({ title: 'How was the ' + bean.name + '?', cls: 'quick', body: form(), footer: foot, onClose: () => { if (!handled && !fresh && brew.pending) A().dismissPending(brew.id); A().refresh(); } });
+    const foot = html`<button class="btn primary block" data-a="save" data-quiet>Save</button><div class="qrow"><button class="tbtn" data-a="more">More detail</button><button class="tbtn" data-a="idk">I don’t remember</button><button class="tbtn danger" data-a="discard" data-quiet>Discard</button></div>`;
+    const s = sheet({ title: 'How was the ' + bean.name + '?', cls: 'quick', body: form(), footer: foot, onClose: () => { if (!handled) A().dismissPending(brew.id); A().refresh(); } });
+    watch(s.el, draft);
     const paintScore = () => { $('#r-score', s.el).outerHTML = scoreHtml(d.rating).s; };
     /* a pour over far off its target time offers the matching issue in one tap, never pre-selected */
     const paintHint = () => {
@@ -302,9 +343,9 @@
       else if (t.dataset.tt) { const v = +t.dataset.tt; setTotal(v); $('#q-total', s.el).value = C().fmtTime(v); haptic(6); paintHint(); }
       else if (t.dataset.a === 'save') {
         if (!d.rating) { toast('Give the cup a score first.'); return; }
-        tidy(); d.pending = false; await A().saveBrew(d); await A().afterRate(d); SND().play('cup'); done(() => openRate(d, false, { dx: true }));
+        tidy(); d.pending = false; await A().saveBrew(d); draft.done(); await A().afterRate(d); SND().play('cup'); done(() => openRate(d, false, { dx: true }));
       } else if (t.dataset.a === 'idk') {
-        tidy(); d.pending = false; d.rating = null; await A().saveBrew(d); done(() => toast('Logged without a rating.'));
+        tidy(); d.pending = false; d.rating = null; await A().saveBrew(d); draft.done(); done(() => toast('Logged without a rating.'));
       } else if (t.dataset.a === 'more') { tidy(); done(() => openRate(d, true)); }
       else if (t.dataset.a === 'discard') { done(() => A().deleteBrewUndo(d.id, 'Brew discarded.')); }
     });

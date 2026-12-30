@@ -461,8 +461,11 @@ ul.tight { margin: 0 0 12px; padding-left: 1.1em; } ul.tight li { margin: 4px 0;
 .brewing .bn { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink); font-weight: 700; }
 .brewing .bs { flex: none; white-space: nowrap; }
 .live { display: inline-flex; align-items: center; gap: 6px; color: var(--ink); font-weight: 700; } .live::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--red); }
-.pbanner { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 4px 4px 4px 12px; border: 1.5px solid var(--edge); border-radius: var(--r); background: var(--raised); font-size: 14px; line-height: 1.3; }
-.pbanner .pb { display: flex; flex: none; } .pbanner .tbtn { min-height: 44px; font-size: 14px; }
+.abrow { display: flex; align-items: center; justify-content: center; flex-wrap: nowrap; gap: 14px; width: 100%; }
+.abrow .tbtn { white-space: nowrap; }
+.pbanner { display: inline-flex; align-items: center; gap: 2px; }
+.pbx { width: 36px; height: 36px; flex: none; display: grid; place-items: center; border: 1.5px solid var(--edge); border-radius: var(--r); }
+.pbx svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; }
 .actionbar { position: sticky; bottom: calc(var(--tab) + env(safe-area-inset-bottom)); margin: 12px calc(var(--gut) * -1) 0; padding: 10px var(--gut) 2px; background: var(--bg); border-top: 1px solid var(--ink); display: grid; justify-items: center; gap: 0; z-index: 5; }
 .actionbar .btn { width: 100%; }
 .actionbar .tbtn.sm { min-height: 36px; font-size: 14px; }
@@ -568,3 +571,46 @@ ul.tight { margin: 0 0 12px; padding-left: 1.1em; } ul.tight li { margin: 4px 0;
 .sigs { display: grid; gap: 10px; margin: 8px 0; } .sig { margin: 0; display: grid; gap: 2px; font-size: 15px; line-height: 1.4; } .sig b { font-weight: 700; } .sig .lbl { color: var(--ink-3); }
 .roastsig { border-left: 3px solid var(--ink); padding-left: 12px; margin-left: 0; list-style: none; }
 .ranks + .small, .lrows + .small { margin-top: 12px; } .rt .lbl, .lt .lbl { line-height: 1.35; } .rank, .lrow2 { padding: 6px 0; }
+
+/* ---- Brew, compact: used when a waiting rating, a prompt, the sample bar or an adjusted recipe adds height (.bw.tight) ---- */
+.bw.tight { gap: 6px; grid-template-columns: minmax(0, 1fr); }
+.bw.tight > * { min-width: 0; }
+.bw.tight .cart { min-height: 56px; padding: 6px 10px 6px 8px; }
+.bw.tight .cart .ct > .dm { display: none; }
+.bw.tight .prompt .mug { display: none; }
+.bw.tight .prompt .stack { display: flex; gap: 10px; } .bw.tight .prompt .btn { flex: 1; min-height: 40px; padding: 0 8px; font-size: 14px; }
+/* shorter screens (about 360 x 780) */
+@media (max-height: 820px) {
+  #main[data-screen="brew"] { padding-top: 8px; }
+  #main[data-screen="brew"]:has(.bw.tight) { padding-bottom: calc(var(--tab) + env(safe-area-inset-bottom) + 96px); }
+  .bw.tight { gap: 6px; }
+  .bw.tight .cart { min-height: 52px; padding-top: 4px; padding-bottom: 4px; }
+  .bw.tight .cart .sq { width: 36px; height: 36px; }
+  .bw.tight .amt { min-height: 44px; } .bw.tight .sqb { height: 42px; } .bw.tight .mlv input.doto { height: 42px; font-size: 38px; }
+  .bw.tight .amtchips .chip { min-height: 30px; height: 30px; }
+  .bw.tight .samplebar .btn.sm { min-height: 30px; }
+  .bw.tight .prompt .btn { min-height: 36px; }
+  .bw.tight .rcard { padding-top: 4px; }
+  .bw.tight .rhdr { min-height: 34px; }
+  .bw.tight .mchip, .bw.tight .rchip { min-height: 30px; }
+  .bw.tight .rtop { margin-top: 0; }
+  .bw.tight .dose .doto { font-size: 68px; } .bw.tight .dose .unit { margin-top: 2px; }
+  .bw.tight .dosew { gap: 0; }
+  .bw.tight .rmeta > * { white-space: nowrap; }
+  .bw.tight .rmeta { grid-template-columns: auto auto; align-items: center; justify-content: end; column-gap: 10px; row-gap: 4px; padding-bottom: 0; }
+  .bw.tight #b-water { grid-column: 1 / -1; }
+  .bw.tight .adj { min-height: 32px; margin-top: 4px; padding-top: 2px; padding-bottom: 2px; }
+  .bw.tight .adj::after { inset: -6px -2px; }
+  .bw.tight .adjt { display: flex; align-items: baseline; gap: 8px; }
+  .bw.tight .adjt .lbl { flex: none; }
+  .bw.tight .adjfor { display: none; }
+  .bw.tight .adjs { min-width: 0; font-size: 13.5px; white-space: nowrap; }
+  .bw.tight .adj { min-height: 30px; }
+  .bw.tight .sched { margin-top: 4px; }
+  .bw.tight .sr2 { min-height: 34px; }
+  .bw.tight .send { padding-top: 4px; }
+  .bw.tight .grind { margin-top: 2px; font-size: 12px; line-height: 1.25; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .bw.tight ~ .actionbar { padding-top: 6px; }
+  .bw.tight ~ .actionbar .btn { min-height: 46px; height: 46px; }
+  .bw.tight ~ .actionbar .tbtn.sm { min-height: 32px; } .bw.tight ~ .actionbar .pbx { width: 32px; height: 32px; }
+}

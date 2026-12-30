@@ -278,7 +278,7 @@
     [1, 3, 5].forEach(v => { g += `<text class="t" x="${L - 6}" y="${Y(v) + 3}" text-anchor="end">${v}</text>`; });
     for (let i = 0; i < xticks; i++) { const v = lo + padX + (hi - lo - 2 * padX) * i / (xticks - 1); g += `<text class="t" x="${X(v)}" y="${H - 6}" text-anchor="${i === 0 ? 'start' : i === xticks - 1 ? 'end' : 'middle'}">${esc(fmt(v))}</text>`; }
     if (trend && trend.length > 1) g += trend.map(p => `<circle class="tr" cx="${X(p.x)}" cy="${Y(p.y)}" r="1.6"/>`).join('') + trend.slice(1).map((p, i) => { const a = trend[i], n = 6; return Array.from({ length: n - 1 }, (_, k) => `<circle class="tr" cx="${X(a.x + (p.x - a.x) * (k + 1) / n)}" cy="${Y(a.y + (p.y - a.y) * (k + 1) / n)}" r="1"/>`).join(''); }).join('');
-    g += points.map(p => `<circle class="pt${p.last ? ' last' : ''}" cx="${X(p.x)}" cy="${Y(p.y)}" r="${p.last ? 5 : 4}"><title>${esc(fmt(p.x))}, ${p.y} out of 5</title></circle>`).join('');
+    g += points.map(p => `<circle class="pt${p.last ? ' last' : ''}" cx="${X(p.x)}" cy="${Y(p.y)}" r="${p.last ? 5 : 4}"><title>${esc(fmt(p.x))}, ${Number(p.y) || 0} out of 5</title></circle>`).join('');
     return raw(`<svg class="chart" viewBox="0 0 ${W} ${H}" ${chartHead(id, title, desc)}${g}</svg>`);
   }
   /* range track: thin rule across the observed range, sweet band, a tick per cup, last cup red */
@@ -306,7 +306,7 @@
     });
     return raw(`<svg class="chart" viewBox="0 0 ${W} ${H}" ${chartHead(id, title, desc)}${g}</svg>`);
   }
-  const segBar = parts => raw(`<div class="segbar" role="img" aria-label="${esc(parts.map(p => p.label + ' ' + p.pct + '%').join(', '))}">${parts.map(p => `<i class="${pat(p.pat)}" style="flex:${p.w}" title="${esc(p.label)}"></i>`).join('')}</div>`);
+  const segBar = parts => raw(`<div class="segbar" role="img" aria-label="${esc(parts.map(p => p.label + ' ' + p.pct + '%').join(', '))}">${parts.map(p => `<i class="${pat(p.pat)}" style="flex:${Number(p.w) || 0}" title="${esc(p.label)}"></i>`).join('')}</div>`);
 
   B.ui = { $, $$, esc, raw, html, set, Raw, icon, methodIcon, toast, undoToast, sheet, confirm, closeAll, lazy, release, md, haptic, clamp,
     dateStr, dayLabel, shortDate, timeLabel, clock24, monoDay, famPat, notePat, bagPat, bagPatCls, pat, svgPat, PATNAMES,

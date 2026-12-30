@@ -19,6 +19,13 @@
     return raw('<svg class="qr" viewBox="0 0 ' + size + ' ' + size + '" role="img" aria-label="QR code that links another device to this notebook" shape-rendering="crispEdges"><path fill="currentColor" d="' + d + '"/></svg>');
   }
 
+  /* records the server would not take: everything else keeps syncing */
+  function aside() {
+    const list = S().quarantined(); if (!list.length) return '';
+    return html`<p class="small"><b>${list.length === 1 ? '1 item was' : list.length + ' items were'} not sent.</b> It stays on this device and is tried again when you edit it.</p>
+      <ul class="small muted">${list.slice(0, 8).map(q => html`<li>${[q.label, q.name].filter(Boolean).join(' ')}: ${q.reason}</li>`)}</ul>`;
+  }
+
   /* ---------- Settings section ---------- */
   function section() {
     const sy = S();
@@ -32,12 +39,13 @@
     return html`<section class="sec" id="sync-sec"><div class="lbl">SYNC</div>
       <div class="syncstat" id="sync-status" role="status">${sy.statusLine()}</div>
       <p class="small muted syncurl">${sy.config().url.replace(/^https?:\/\//, '')}</p>
+      <div id="sync-aside">${aside()}</div>
       <div class="stack"><button class="btn block" data-act="sync-now">Sync now</button><button class="btn block" data-act="sync-restore">Restore everything from server</button>
         <button class="btn block" data-act="sync-link">Link another device</button>
         <button class="tbtn danger" data-act="sync-off">Disconnect this device</button></div>
       <p class="small muted">Disconnecting keeps everything on this device. The server keeps its copy.</p></section>`;
   }
-  function refreshStatus() { const el = $('#sync-status'); if (el) el.textContent = S().statusLine(); }
+  function refreshStatus() { const el = $('#sync-status'); if (el) el.textContent = S().statusLine(); const q = $('#sync-aside'); if (q) B.ui.set(q, html`${aside()}`); }
   document.addEventListener('bloom-sync', refreshStatus);
   setInterval(refreshStatus, 20000);
   const rerender = () => { if (B.app && B.app.rerender && location.hash === '#/settings') B.app.rerender(); };
@@ -90,7 +98,7 @@
     try {
       let host; try { host = new URL(u); if (!/^https?:$/.test(host.protocol)) throw 0; } catch (e) { toast('That link is not valid.'); return; }
       const swap = S().isConnected() ? ' This replaces the server this device is linked to now.' : '';
-      const ok = await B.ui.confirm({ title: 'Link this device to your notebook?', text: 'This device will join the notebook on ' + host.host + '. What is already here is kept and merged with it.' + swap, ok: 'Link this device' });
+      const ok = await B.ui.confirm({ title: 'Link this device to your notebook?', text: 'This device will join the notebook on ' + host.host + '. What is already here is uploaded to that server and merged with it.' + swap, ok: 'Link this device' });
       if (!ok) return;
       toast('Linking.');
       try { await S().link(u, k); toast('Linked. Your notebook is synced.'); rerender(); }

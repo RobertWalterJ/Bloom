@@ -5,7 +5,7 @@ An optional sync and backup server for Bloom. It is a small Cloudflare Worker th
 ## Cost and privacy
 
 - Free. It runs on the Cloudflare free plan, and no credit card is needed. Everything is in D1 (no R2, no KV). A personal notebook will sit far below the free limits.
-- Single user. The first device to connect claims the server and receives a random 32-byte sync key, shown once. Only a SHA-256 hash of the key is stored on the server.
+- Single user. The first device to connect, within an hour of setup and from the Bloom app itself, claims the server and receives a random 32-byte sync key, shown once. Only a SHA-256 hash of the key is stored on the server.
 - Your data lives in your own Cloudflare account. Nobody else has access, and nothing is sent to third parties. Cloudflare can technically read what is stored in any D1 database, as with any hosted service.
 - Anyone who has the Worker URL and the sync key can read and write your data. Treat the key like a password.
 - Only `https://robertwalterj.github.io` and local development origins (`localhost`, `127.0.0.1`) are allowed by CORS.
@@ -46,7 +46,8 @@ If you lose the key, you can claim the server again:
 
 1. Cloudflare dashboard, Storage & Databases, D1, `bloom-sync`, Console.
 2. Run: `DELETE FROM meta WHERE k = 'key_hash';`
-3. Connect again from a device. Your data stays; only the key changes. Other devices must be given the new key.
+3. Open the claim window for 15 minutes: `INSERT OR REPLACE INTO meta (k, v) VALUES ('claim_until', (unixepoch() + 900) * 1000);`
+4. Connect again from a device. Your data stays; only the key changes. Other devices must be given the new key.
 
 To wipe all data, also run `DELETE FROM records; DELETE FROM photos; DELETE FROM meta;`.
 
@@ -55,7 +56,7 @@ To wipe all data, also run `DELETE FROM records; DELETE FROM photos; DELETE FROM
 All routes return JSON errors as `{"error": "..."}`. Everything except `/health` and `/claim` needs `Authorization: Bearer <key>`.
 
 - `GET /health`: `{ok, claimed, version}`
-- `POST /claim`: `{key}` once, then 409
+- `POST /claim`: `{key}` once, then 409. Needs an allowed `Origin`, and only inside the claim window (one hour after first setup, or reopened as above); otherwise 403.
 - `POST /sync`: `{since, changes}` returns `{seq, changes, more, nextSince}`. Last write wins by `updatedAt`. Deletes are tombstones.
 - `PUT /photos/:id` (raw JPEG or PNG, up to 1.9 MB, optional `X-Bean-Id`), `GET /photos/:id`, `DELETE /photos/:id`
 - `GET /export`: full JSON dump for your own backup

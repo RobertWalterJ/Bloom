@@ -5,20 +5,21 @@ module.exports = async L => {
   const { check, assert, eq, has, app, bean, brew, all, text, count, settle, go, reload, ready } = L;
   const seeded = { beans: [bean({ id: 'A', name: 'Alpha' })], brews: [brew('A', { id: 'a1', comment: 'hello, "world"' })] };
 
-  await check('install: top bar and Settings row; without a prompt event shows Chrome menu steps', async () => {
-    const { page } = await app(); eq(await count(page, '.instbtn'), 1); await page.click('.instbtn'); has(await text(page, '.sheet'), 'Add to Home screen'); await L.back(page);
-    await go(page, '#/settings'); eq(await count(page, '.instrow'), 1);
+  const fire = page => page.evaluate(() => { window.__p = 0; const e = new Event('beforeinstallprompt', { cancelable: true }); e.prompt = () => window.__p++; e.userChoice = Promise.resolve({ outcome: 'dismissed' }); window.dispatchEvent(e); });
+  await check('install: no top bar button; a one-time hint, then the Settings row shows Chrome menu steps', async () => {
+    const { page } = await app(); eq(await count(page, '.instbtn'), 0); has(await page.locator('#toasts').textContent(), 'Install Bloom from Settings');
+    await reload(page); eq(await page.locator('#toasts').textContent(), '', 'hint shown twice');
+    await go(page, '#/settings'); eq(await count(page, '.instrow'), 1); await page.click('.instrow'); has(await text(page, '.sheet'), 'Add to Home screen');
   });
-  await check('install: saved prompt is used once; appinstalled hides the buttons', async () => {
-    const { page } = await app();
-    await page.evaluate(() => { window.__p = 0; const e = new Event('beforeinstallprompt', { cancelable: true }); e.prompt = () => window.__p++; e.userChoice = Promise.resolve({ outcome: 'dismissed' }); window.dispatchEvent(e); });
-    await page.click('.instbtn'); await settle(page); eq([await page.evaluate(() => window.__p), await count(page, '.sheet')], [1, 0]);
-    await page.click('.instbtn'); await settle(page); eq([await page.evaluate(() => window.__p), await count(page, '.sheet')], [1, 1]); await L.back(page);
-    await page.evaluate(() => window.dispatchEvent(new Event('appinstalled'))); await settle(page); eq(await count(page, '.instbtn'), 0);
+  await check('install: saved prompt is used once; appinstalled hides the row', async () => {
+    const { page } = await app({ hash: '#/settings' }); await fire(page);
+    await page.click('.instrow'); await settle(page); eq([await page.evaluate(() => window.__p), await count(page, '.sheet')], [1, 0]);
+    await page.click('.instrow'); await settle(page); eq([await page.evaluate(() => window.__p), await count(page, '.sheet')], [1, 1]); await L.back(page);
+    await page.evaluate(() => window.dispatchEvent(new Event('appinstalled'))); await settle(page); eq(await count(page, '.instrow'), 0);
   });
   await check('install: hidden in standalone display mode', async () => {
     const { page } = await app({ init: () => { const m = window.matchMedia.bind(window); window.matchMedia = q => (q.includes('standalone') ? { matches: true, addEventListener() {}, removeEventListener() {} } : m(q)); } });
-    eq(await count(page, '.instbtn'), 0); await go(page, '#/settings'); eq(await count(page, '.instrow'), 0);
+    eq(await page.locator('#toasts').textContent(), ''); await go(page, '#/settings'); eq(await count(page, '.instrow'), 0);
   });
 
   await check('sound: full, simple and off modes', async () => {

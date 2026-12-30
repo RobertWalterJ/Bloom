@@ -1,6 +1,6 @@
 'use strict';
 const L = require('./lib');
-const { assert, test, sleep, http, APP, WORKER, freshWorker, api, claim, sync, serverRecords, device, go, reload, seed, bean, brew, file, importFile, alive, connect, link, syncNow, syncKey } = L;
+const { assert, test, sleep, http, APP, WORKER, freshWorker, api, claim, ORIGIN, d1, sync, serverRecords, device, go, reload, seed, bean, brew, file, importFile, alive, connect, link, syncNow, syncKey } = L;
 
 const rec = (store, id, updatedAt, extra) => ({ store, id, updatedAt, data: Object.assign({ id, updatedAt }, extra) });
 const fresh = async () => { await freshWorker(); return claim(); };
@@ -22,9 +22,16 @@ test('worker', 'medium', 'a web page on another origin cannot claim an unclaimed
   const r = await api('/claim', { method: 'POST', headers: { Origin: 'https://evil.example' } });
   assert.notEqual(r.status, 200, 'claimed from https://evil.example; the owner is now locked out');
 });
+test('worker', 'medium', 'an unclaimed server cannot be claimed once the setup window has closed', async () => {
+  await freshWorker();
+  d1("UPDATE meta SET v = '0' WHERE k = 'claim_until'");
+  const r = await api('/claim', { method: 'POST', headers: { Origin: ORIGIN } });
+  assert.equal(r.status, 403, 'claimed after the window closed');
+  assert.equal((await (await api('/health')).json()).claimed, false);
+});
 test('worker', 'high', 'ten simultaneous claims give exactly one key', async () => {
   await freshWorker();
-  const s = await Promise.all(Array.from({ length: 10 }, () => api('/claim', { method: 'POST' }).then(r => r.status)));
+  const s = await Promise.all(Array.from({ length: 10 }, () => api('/claim', { method: 'POST', headers: { Origin: ORIGIN } }).then(r => r.status)));
   assert.equal(s.filter(x => x === 200).length, 1, s.join(','));
 });
 test('worker', 'medium', 'bad bodies, types, stores, ids and sizes are refused with 4xx', async () => {

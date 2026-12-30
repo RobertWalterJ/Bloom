@@ -1,5 +1,6 @@
 name: Sync server reset claim
-# Manual recovery: forget the sync key so the next device to tap Connect claims the server again.
+# Manual recovery: forget the sync key and reopen the claim window for 15 minutes,
+# so the next device to tap Connect from the Bloom app claims the server again.
 # Records are kept. Other linked devices will need to be linked again afterwards.
 on:
   workflow_dispatch:
@@ -32,4 +33,7 @@ jobs:
           sed -i "s/^database_id = .*/database_id = \"$DB_ID\"/" wrangler.toml
       - name: Forget the key
         working-directory: worker
-        run: npx wrangler d1 execute bloom-sync --remote --command "DELETE FROM meta WHERE k='key_hash'"
+        run: |
+          npx wrangler d1 execute bloom-sync --remote --command "DELETE FROM meta WHERE k='key_hash'"
+          # The server only accepts a claim inside the claim window: reopen it for 15 minutes so the phone can tap Connect.
+          npx wrangler d1 execute bloom-sync --remote --command "INSERT OR REPLACE INTO meta (k, v) VALUES ('claim_until', CAST((unixepoch() + 900) * 1000 AS TEXT))"

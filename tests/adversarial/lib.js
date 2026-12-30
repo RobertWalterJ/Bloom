@@ -42,7 +42,10 @@ async function freshWorker() {
 }
 const api = (p, o = {}) => fetch(WORKER + p, { method: o.method || 'GET', body: o.raw !== undefined ? o.raw : o.body !== undefined ? JSON.stringify(o.body) : undefined,
   headers: Object.assign(o.key ? { Authorization: 'Bearer ' + o.key } : {}, o.headers || {}) });
-const claim = async () => (await (await api('/claim', { method: 'POST' })).json()).key;
+const ORIGIN = 'http://localhost:' + APP_PORT;
+const claim = async () => (await (await api('/claim', { method: 'POST', headers: { Origin: ORIGIN } })).json()).key;
+/* run SQL against the local worker's database */
+const d1 = sql => { const r = spawnSync('npx', ['wrangler', 'd1', 'execute', 'bloom-sync', '--local', '--persist-to', wDir, '--command', sql], { cwd: path.join(ROOT, 'worker'), env: Object.assign({}, process.env, { WRANGLER_SEND_METRICS: 'false', CI: '1' }), stdio: 'ignore' }); if (r.status !== 0) throw new Error('d1 execute failed'); };
 const sync = (key, changes = [], since = 0) => api('/sync', { method: 'POST', key, body: { since, changes } });
 const serverRecords = async key => (await (await api('/export', { key })).json()).records;
 
@@ -104,5 +107,5 @@ function pure() {
 
 async function teardown() { await closeContexts(); if (browser) await browser.close(); await stopWorker(); kill(appProc); }
 
-module.exports = { assert, fs, path, http, ROOT, APP, APP_PORT, WORKER, sleep, test, tests, startApp, freshWorker, stopWorker, api, claim, sync, serverRecords,
+module.exports = { assert, fs, path, http, ROOT, APP, APP_PORT, WORKER, sleep, test, tests, startApp, freshWorker, stopWorker, api, claim, ORIGIN, d1, sync, serverRecords,
   device, closeContexts, go, reload, seed, bean, brew, file, importFile, alive, PNG1, connect, link, syncNow, syncKey, pure, teardown };

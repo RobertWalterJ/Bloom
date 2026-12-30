@@ -127,11 +127,11 @@
   const swipeEntry = b => html`<div class="swr" data-swipe><button class="swdel" data-act="brew-del" data-v="${b.id}" tabindex="-1" aria-label="Delete this cup">${icon('trash')}<span>Delete</span></button>${entry(b)}</div>`;
   const days = bean => { const f = C().freshness(bean); return f ? f.days : null; };
   const cartridge = bean => {
-    if (!bean) return html`<button class="cart" data-act="bag-picker" aria-label="Choose a bag"><span class="sq house" aria-hidden="true"></span><span class="ct"><b>House recipe</b><span class="lbl">No bag picked</span></span><span class="cm">${U.icon('down')}</span></button>`;
+    if (!bean) return html`<button class="cart" data-act="bag-picker"><span class="sq house" aria-hidden="true"></span><span class="ct"><b>House recipe</b><span class="lbl">No bag picked</span><span class="sr">. Choose a bag</span></span><span class="cm">${U.icon('down')}</span></button>`;
     const d = days(bean), bl = C().isBlend(bean);
     // Name gets the full width; roaster, day and the freshness meter sit beneath it. A blend adds its tag and origins.
-    return html`<button class="cart" data-act="bag-picker" aria-label="Choose a bag, now ${bean.name}">${sq(bean)}<span class="ct"><b>${bean.name}</b>
-      <span class="cmeta"><span class="lbl">${bean.roaster || 'No roaster'}</span><span class="lbl">${d != null ? 'DAY ' + d : 'NO ROAST DATE'}</span></span>${bl ? html`<span class="cblend"><span class="endtag">BLEND</span><span class="lbl">${C().originText(bean)}</span></span>` : d != null ? U.freshMeter(d) : ''}</span>
+    return html`<button class="cart" data-act="bag-picker">${sq(bean)}<span class="ct"><b>${bean.name}</b>
+      <span class="cmeta"><span class="lbl">${bean.roaster || 'No roaster'}</span><span class="lbl">${d != null ? 'DAY ' + d : 'NO ROAST DATE'}</span></span>${bl ? html`<span class="cblend"><span class="endtag">BLEND</span><span class="lbl">${C().originText(bean)}</span></span>` : d != null ? U.freshMeter(d) : ''}<span class="sr">. Choose a bag</span></span>
       <span class="cm">${U.icon('down')}</span></button>`;
   };
   const emptyBlock = (art, text, actions) => html`<div class="empty">${art === 'mug' ? U.mug() : U.emptyArt(art)}<p>${text}</p><div class="stack">${actions}</div></div>`;
@@ -142,12 +142,21 @@
   let draft = Object.assign({}, draftDefaults, db.ls.get('last', null) || db.ls.get('draft', {}));
   if (draft.beanId === '') draft.beanId = null;
   if (!KB().methods[draft.method]) draft.method = 'pourover';
+  const firstBrewer = m => (KB().methods[m].brewers || [])[0] || '';
+  if (!KB().methods[draft.method].brewers.includes(draft.brewer)) draft.brewer = firstBrewer(draft.method);
   draft.ml = clamp(+draft.ml || 300, 100, 1000);
   const saveDraft = () => db.ls.set('last', draft);
   const hm = at => { const d = new Date(at); return d.getHours() + ':' + String(d.getMinutes()).padStart(2, '0'); };
+  /* last brewed first, then the newest bag */
+  function byRecent(list) {
+    const last = {}; state.brews.forEach(x => { if (x.at > (last[x.beanId] || 0)) last[x.beanId] = x.at; });
+    return list.slice().sort((a, c) => (last[c.id] || 0) - (last[a.id] || 0) || (c.createdAt || 0) - (a.createdAt || 0));
+  }
+  const tryOn = id => !!(db.ls.get('tryone', {}) || {})[id];
+  const setTry = (id, on) => { const m = db.ls.get('tryone', {}) || {}; if (on) m[id] = 1; else delete m[id]; db.ls.set('tryone', m); };
   function currentBean() {
     if (draft.beanId === 'none') return null;
-    let b = beanOf(draft.beanId); if (!b || off(b)) { b = active()[0] || null; draft.beanId = b ? b.id : null; }
+    let b = beanOf(draft.beanId); if (!b || off(b)) { b = byRecent(active())[0] || null; draft.beanId = b ? b.id : null; }
     return b;
   }
   /* "Use standard recipe" is remembered per bag, per device */
@@ -171,20 +180,31 @@
     let ratio = draft.ratio != null ? draft.ratio : C().ratioFor(method, roast, s), tempC = C().tempFor(method, roast, s), sol = C().solve({ method, ml: draft.ml, mode, ratio });
     const stdRatio = ratio;
     /* the next cup learns from the last: an adjusted recipe from this bag's own history, always shown, never silent */
-    let ad = null, on = false, opts = null, pn = null;
+    let ad = null, on = false, opts = null, pn = null, st = null;
     if (bean && method === 'pourover') {
       const prof = I().bagProfile(bean, method, state.brews);
-      if (prof) ad = C().adapt({ method, brewer: draft.brewer || (KB().methods[method].brewers || [])[0] || '', waterG: sol.waterG, ratio, tempC, ratioLocked: draft.ratio != null }, prof, bean);
-      on = !!ad && !stdOn(bean.id);
+      if (prof) ad = C().adapt({ method, brewer: draft.brewer || (KB().methods[method].brewers || [])[0] || '', waterG: sol.waterG, ratio, tempC, ratioLocked: draft.ratio != null }, prof, bean, { tryOne: tryOn(bean.id) });
+      on = !!ad && ad.mode !== 'hold' && !stdOn(bean.id);
       if (on) {
         if (ad.ratio != null) { ratio = ad.ratio; sol = C().solve({ method, ml: draft.ml, mode, ratio }); }
         if (ad.tempC != null) tempC = ad.tempC;
         opts = ad.opts;
       }
     }
+    /* a bag with no rated pour over starts from the best evidence there is: this coffee before, similar coffees, then this roast level */
+    if (bean && method === 'pourover' && !ad) {
+      st = I().startFrom(bean, state.beans, state.brews);
+      if (st && !stdOn(bean.id)) {
+        const r = Object.assign({}, st.recipe);
+        if (C().bloomPrior(bean, Date.now()).kind !== 'default') { r.bloomMult = null; r.bloomS = null; r.bloomHow = ''; } /* bag age still decides the bloom */
+        if (draft.ratio == null && r.ratio) { ratio = C().clamp(r.ratio, 13, 19); sol = C().solve({ method, ml: draft.ml, mode, ratio }); }
+        if (r.tempC) tempC = C().clamp(r.tempC, 85, 98);
+        opts = C().recipeOpts(r);
+      }
+    }
     /* a bag with no rated cups yet starts at your usual strength, a little (never more than 0.7), always shown and explained */
     const hist = bean && state.brews.some(b => b.beanId === bean.id && b.method === method && b.rating != null && !b.pending);
-    if (method === 'pourover' && draft.ratio == null && palOn() && !hist && !palOffFor(bean && bean.id)) {
+    if (method === 'pourover' && !st && draft.ratio == null && palOn() && !hist && !palOffFor(bean && bean.id)) {
       const pal = palNow();
       if (pal.ready && pal.strength) {
         const d = Math.max(-0.7, Math.min(0.7, Math.round((pal.strength.around - stdRatio) * 10) / 10));
@@ -199,12 +219,21 @@
     }
     if (opts && opts.bloomMult != null) sol.bloomG = C().bloomWater(sol.doseG, sol.waterG, { method, mult: opts.bloomMult });
     return Object.assign(sol, { bean, method, mode, tempC, grind: C().suggestGrind({ bean, method, brews: state.brews, settings: s }), steps: C().recipe(method, sol.doseG, sol.waterG, opts),
-      schedule: C().schedule(method, sol.doseG, sol.waterG, opts), defaultRatio: pn ? pn.to : C().ratioFor(method, roast, s), adapt: ad, adaptOn: on, pourOpts: opts, palate: pn, bnote });
+      schedule: C().schedule(method, sol.doseG, sol.waterG, opts), defaultRatio: pn ? pn.to : C().ratioFor(method, roast, s), adapt: ad, adaptOn: on, pourOpts: opts, palate: pn, start: st, startOn: !!st && !stdOn(bean.id), bnote });
   }
 
   /* pending brews: saved the moment Brewing now is tapped, rated later. Local flags (bloom:pdismiss) remember what has been dismissed:
      1 = the follow-up sheet was dismissed (a banner shows on Brew), 2 = the banner was dismissed too. */
-  const PEND_MIN = 3 * 60e3, PEND_MAX = 24 * 36e5;
+  const PEND_MIN = 3 * 60e3, PEND_MAX = 24 * 36e5, MARGIN = 60e3, LOCK_CAP = 15 * 60e3;
+  /* when the coffee should have finished draining: the later of the target window, this bag's usual time and the plan's own estimate, plus a minute */
+  function dueMs(b) {
+    let s = C().targetTotal(b.method)[1];
+    const past = state.brews.filter(x => x.id !== b.id && x.beanId === b.beanId && x.method === b.method && !x.pending).sort((a, c) => c.at - a.at)
+      .map(x => x.timing && (x.timing.totalS || x.timing.steepS)).filter(t => t >= 30).slice(0, 5).sort((a, c) => a - c);
+    if (past.length) s = Math.max(s, past[Math.floor(past.length / 2)]);
+    const est = /about (\d+):(\d\d)/.exec((b.pourPlan && b.pourPlan.endText) || ''); if (est) s = Math.max(s, +est[1] * 60 + +est[2]);
+    return Math.max(PEND_MIN, Math.min(s, 1200) * 1000 + MARGIN);
+  }
   const pendings = () => state.brews.filter(b => b.pending).sort((a, b) => b.at - a.at);
   const flags = () => db.ls.get('pdismiss', {}) || {};
   const flag = (id, v) => { const f = flags(); if (v == null) delete f[id]; else f[id] = v; Object.keys(f).forEach(k => { if (!state.brews.some(b => b.id === k)) delete f[k]; }); db.ls.set('pdismiss', f); };
@@ -219,38 +248,61 @@
   A.openQuick = (b, o) => B.rate.openQuick(b, o);
   A.currentBean = () => currentBean();
   A.palNow = () => palNow(); A.palOn = () => palOn();
-  /* the follow-up opens by itself once, when the app is opened or comes back and a pending brew is at least 3 minutes old */
+  /* the follow-up opens by itself once, when the brew should have drained: on open, on coming back, or while the screen is still on */
   function maybePrompt() {
     if (document.querySelector('.sheet') || document.visibilityState === 'hidden') return;
-    const b = pendings().find(x => !flags()[x.id] && Date.now() - x.at >= PEND_MIN);
+    const b = pendings().find(x => !flags()[x.id] && Date.now() - x.at >= dueMs(x));
     if (b) { A.openQuick(b); if (B.sound) B.sound.play('ready'); }
   }
   A.maybePrompt = maybePrompt; A.expirePending = expirePending;
 
   /* the schedule: one row per pour with the amount, the running total on the scale and the wait until the next one */
   const waitText = s => (s == null ? '' : 'wait ' + (s < 60 ? s + ' s' : s % 60 === 0 ? s / 60 + ' min' : C().fmtTime(s)));
-  const schedHtml = (sc, method) => html`<div class="sched" role="table" aria-label="Pour schedule">${sc.rows.map((r, i) => html`<div class="sr2${i === 0 && method === 'pourover' ? ' bl' : ''}" role="row"><time>${C().fmtTime(r.atS)}</time><b>${r.label}</b><span class="add">${r.addG != null ? '+' + r.addG + ' g' : ''}</span><span class="tot">${r.toG != null ? '→ ' + r.toG + ' g' : ''}</span><span class="wt">${r.waitS != null ? waitText(r.waitS) : r.after}</span></div>`)}<div class="send">${sc.end}</div></div>`;
+  const schedHtml = (sc, method) => html`<div class="sched"><div role="table" aria-label="Pour schedule">${sc.rows.map((r, i) => html`<div class="sr2${i === 0 && method === 'pourover' ? ' bl' : ''}" role="row"><time role="cell">${C().fmtTime(r.atS)}</time><b role="cell">${r.label}</b><span class="add" role="cell">${r.addG != null ? '+' + r.addG + ' g' : ''}</span><span class="tot" role="cell">${r.toG != null ? '→ ' + r.toG + ' g' : ''}</span><span class="wt" role="cell">${r.waitS != null ? waitText(r.waitS) : r.after}</span></div>`)}</div><div class="send">${sc.end}</div></div>`;
   const methodText = (method, brewer) => { const l = mLabel(method).toUpperCase(); return brewer && brewer.toUpperCase() !== l ? l + ' · ' + brewer.toUpperCase() : l; };
-  /* the one visible line whenever an adjusted recipe exists for this bag; tapping it opens the reasons */
-  const adjLine = (ad, on, name) => html`<button class="adj${on ? '' : ' off'}" data-act="adapt-sheet" aria-label="${on ? 'Adjusted for ' + name + ': ' + ad.summary + '. See why' : 'Adjustment for ' + name + ' is off. See it'}"><span class="adjt"><span class="lbl">${on ? html`ADJUSTED<span class="adjfor"> FOR ${name.toUpperCase()}</span>` : html`STANDARD<span class="adjfor"> RECIPE · ADJUSTMENT OFF</span>`}</span><span class="adjs">${on ? ad.summary : 'Tap to see what it would change'}</span></span>${icon('down')}</button>`;
+  /* a small dot meter of dial-in steps: exploring, narrowing, confirming, dialled in */
+  const dialDots = d => html`<span class="dd" aria-hidden="true">${[1, 2, 3, 4].map(i => html`<i class="${i <= d.step ? 'on' : ''}"></i>`)}</span>`;
+  /* the one visible line for a bag with history: where dial-in stands and what this cup changes; tapping it opens the reasons */
+  const adjLine = (ad, on, name) => { const hold = ad.mode === 'hold', off = !on && !hold, d = ad.dial;
+    const head = off ? 'STANDARD RECIPE · ADJUSTMENT OFF' : d.state === 'dialled' ? 'DIALLED IN' : d.state === 'drifting' ? 'DRIFTING · ' + d.cups + (d.cups === 1 ? ' CUP' : ' CUPS') : 'DIALLING IN · ' + d.cups + (d.cups === 1 ? ' CUP' : ' CUPS') + ' · ' + d.state.toUpperCase();
+    const what = off ? 'Tap to see what it would change' : ad.summary;
+    return html`<button class="adj${off ? ' off' : ''}" data-act="adapt-sheet"><span class="adjt"><span class="lbl">${head}${off ? '' : dialDots(d)}</span><span class="adjs">${what}</span><span class="sr">. ${off ? 'Adjustment for ' + name + ' is off. See it' : 'Adjusted for ' + name + '. See why'}</span></span>${icon('down')}</button>`; };
+  const startLine = (st, on) => html`<button class="adj start${on ? '' : ' off'}" data-act="start-sheet"><span class="adjt"><span class="lbl">${on ? 'STARTING POINT' : 'STANDARD RECIPE'}</span><span class="adjs">${on ? st.line : 'Tap to see your starting point'}</span><span class="sr">. See why</span></span>${icon('down')}</button>`;
   /* the palate version of that line: shown only for a bag with no history, when the ratio has been nudged toward his usual strength */
-  const palLine = pn => html`<button class="adj pal" data-act="palate-sheet" aria-label="Set to your usual strength, ${fmtR(pn.to)}. See why"><span class="adjt"><span class="lbl">YOUR TASTE</span><span class="adjs">Set to your usual strength, ${fmtR(pn.to)}</span></span>${icon('down')}</button>`;
+  const palLine = pn => html`<button class="adj pal" data-act="palate-sheet"><span class="adjt"><span class="lbl">YOUR TASTE</span><span class="adjs">Set to your usual strength, ${fmtR(pn.to)}</span><span class="sr">. See why</span></span>${icon('down')}</button>`;
   const rcard = (o, ro) => html`<div class="rhdr">${ro ? html`<span class="mchip static">${methodText(o.method, o.brewer)}</span>` : html`<button class="mchip" data-act="method-sheet" aria-label="Method and brewer: ${methodText(o.method, o.brewer)}. Change">${methodText(o.method, o.brewer)}${icon('down')}</button>`}
-      ${wakeOk() ? html`<button class="wk" id="b-wl" data-act="keep-on" aria-pressed="${pr(keepOn)}" aria-label="Keep screen on">${icon('wake')}</button>` : ''}</div>
-    ${o.adapt && !ro ? adjLine(o.adapt, o.adaptOn, o.beanName) : o.palate && !ro ? palLine(o.palate) : ''}
+      ${wakeOk() && !ro ? html`<button class="wk" id="b-wl" data-act="keep-on" aria-pressed="${pr(keepOn)}" aria-label="Keep screen on">${icon('wake')}</button>` : ''}</div>
+    ${o.adapt && !ro ? adjLine(o.adapt, o.adaptOn, o.beanName) : o.start && !ro ? startLine(o.start, o.startOn) : o.palate && !ro ? palLine(o.palate) : ''}
     <div class="rtop"><div class="dosew"><span class="lbl">DOSE</span><div class="dose"><span class="doto" id="b-dose" aria-label="${o.doseG.toFixed(1)} grams of coffee">${o.doseG.toFixed(1)}</span><span class="unit lbl">G</span></div></div>
-      <div class="rmeta data"><span id="b-water">WATER ${o.waterG} G</span>${ro ? html`<span>1:${(+o.ratio).toFixed(1)}</span>` : html`<button class="rchip" id="b-ratio" data-act="ratio-sheet" aria-label="Ratio 1 to ${(+o.ratio).toFixed(1)}. Change strength">1:${(+o.ratio).toFixed(1)}${icon('down')}</button>`}<span>${o.tempC} °C</span></div></div>
+      <div class="rmeta data"><span id="b-water">WATER ${o.waterG} G</span>${ro ? html`<span>1:${(+o.ratio).toFixed(1)}</span>` : html`<button class="rchip" id="b-ratio" data-act="ratio-sheet" aria-label="1:${(+o.ratio).toFixed(1)}, ratio. Change strength">1:${(+o.ratio).toFixed(1)}${icon('down')}</button>`}<span>${o.tempC} °C</span></div></div>
     ${schedHtml(o.schedule, o.method)}${o.bnote && !ro ? html`<p class="bnote">${o.bnote}</p>` : ''}${o.grindText ? html`<p class="grind">${o.grindText}</p>` : ''}`;
 
   const scaleFirst = () => state.settings.timeOnScale !== false;
-  /* keep screen on holds a Wake Lock only while Brew is showing */
-  let keepOn = false, lock = null;
+  /* the screen stays on while a brew is draining, or with Keep screen on; only while Brew is showing, and released once rated, dismissed or left */
+  let keepOn = false, lock = null, locking = false, dueT = null, capT = null;
   const wakeOk = () => { try { return !!(navigator.wakeLock && navigator.wakeLock.request); } catch (e) { return false; } };
-  async function holdLock() { if (!keepOn || !wakeOk() || lock) return; try { lock = await navigator.wakeLock.request('screen'); lock.addEventListener('release', () => { lock = null; }); } catch (e) { lock = null; } }
+  const draining = () => { const b = livePending(); return !!b && Date.now() - b.at < dueMs(b) + LOCK_CAP; };
+  const wantLock = () => document.visibilityState === 'visible' && current.name === '' && (keepOn || draining());
   function dropLock() { try { lock && lock.release(); } catch (e) { /* ignore */ } lock = null; }
+  async function syncLock() {
+    if (!wantLock()) { dropLock(); return; }
+    if (!wakeOk() || lock || locking) return;
+    locking = true;
+    try { lock = await navigator.wakeLock.request('screen'); lock.addEventListener('release', () => { lock = null; }); } catch (e) { lock = null; }
+    locking = false;
+    if (!wantLock()) dropLock();
+  }
+  /* while Brew stays open: open the follow-up when it is due, and let the screen sleep if nobody comes back */
+  function armDue() {
+    clearTimeout(dueT); clearTimeout(capT);
+    const b = current.name === '' && livePending(); if (!b) return;
+    const left = b.at + dueMs(b) - Date.now();
+    if (left > 0) dueT = setTimeout(maybePrompt, left + 50);
+    capT = setTimeout(syncLock, Math.max(0, left + LOCK_CAP) + 50);
+  }
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'visible') {
-      if (keepOn && current.name === '') holdLock();
+      syncLock();
       expirePending().then(() => { if (current.name === '' && pendings().length) A.rerender(); maybePrompt(); });
     } else dropLock();
   });
@@ -259,6 +311,7 @@
     const o = { method: b.method, brewer: b.brewer, doseG: +b.doseG, waterG: +b.waterG, ratio: b.ratio || b.waterG / b.doseG, tempC: b.tempC, schedule: C().schedule(b.method, +b.doseG, +b.waterG, b.pourPlan) };
     return html`<section class="hero-dots bw">
         <div class="brewing inv" id="b-brewing"><div class="lbl bl1"><span class="live">BREWING</span><span aria-hidden="true">·</span><span class="bn">${bean.name.replace(/\s*\(.*\)\s*$/, '').toUpperCase()}</span><span aria-hidden="true">·</span><span class="bs">STARTED ${hm(b.at)}</span></div>
+          ${wakeOk() ? html`<p class="small awake">The screen stays on while it drains.</p>` : ''}
           <div class="grid2"><button class="btn primary" data-act="rate-now" data-v="${b.id}">Rate it now</button><button class="btn" data-act="pend-discard" data-v="${b.id}">Discard</button></div></div>
         <div class="rcard" id="b-card">${rcard(o, true)}</div>
       </section>`;
@@ -292,9 +345,9 @@
     $$('[data-act=vol-set]').forEach(b => b.setAttribute('aria-pressed', pr(+b.dataset.v === draft.ml)));
     let grindText = p.bean && p.bean.shopGrind ? 'Ground at the café: ' + C().shopText(p.bean.shopGrind).replace(/^for /, 'for ') + '.' : g.reason;
     if (g.ask) grindText += ' ' + g.ask; else if (g.source !== 'shop' && g.clicks != null) grindText += ' ' + g.clicks + ' ' + (g.grinder.unit === 'clicks' ? 'clicks' : 'on the dial') + ' at home.';
-    set($('#b-card'), rcard({ method: p.method, brewer: draft.brewer, doseG: p.doseG, waterG: p.waterG, ratio: p.ratio, tempC: p.tempC, schedule: p.schedule, grindText, adapt: p.adapt, adaptOn: p.adaptOn, palate: p.palate, bnote: p.bnote, beanName: p.bean ? p.bean.name.replace(/\s*\(.*\)\s*$/, '') : '' }, false));
+    set($('#b-card'), rcard({ method: p.method, brewer: draft.brewer, doseG: p.doseG, waterG: p.waterG, ratio: p.ratio, tempC: p.tempC, schedule: p.schedule, grindText, adapt: p.adapt, adaptOn: p.adaptOn, palate: p.palate, start: p.start, startOn: p.startOn, bnote: p.bnote, beanName: p.bean ? p.bean.name.replace(/\s*\(.*\)\s*$/, '') : '' }, false));
     /* extra lines (banner, prompt, sample bar, adjusted line, roast note) switch Brew to its compact spacing so it still fits without scrolling */
-    $('.bw').classList.toggle('tight', !!($('#b-banner') || !state.beans.length || state.beans.some(b => b.sample) || p.adapt || p.palate || p.bnote || (p.bean && C().isBlend(p.bean))));
+    $('.bw').classList.toggle('tight', !!($('#b-banner') || !state.beans.length || state.beans.some(b => b.sample) || p.adapt || p.start || p.palate || p.bnote || (p.bean && C().isBlend(p.bean))));
     saveDraft();
   }
   function newBrew(p) {
@@ -314,7 +367,7 @@
   function openPicker() {
     const cur = currentBean(), suit = suitsBag();
     const row = b => { const su = suit && suit.bean.id === b.id; return html`<button class="pickrow${su ? ' suits' : ''}" data-pick="${b.id}" aria-pressed="${pr(cur && cur.id === b.id)}">${sq(b)}<span class="ct"><b>${b.name}</b><span class="lbl">${[b.roaster || 'No roaster', C().isBlend(b) ? 'BLEND' : ''].filter(Boolean).join(' · ')}</span>${su ? html`<span class="suitl"><span class="endtag" data-info="1" role="button" tabindex="0" aria-label="Suits your taste. Why">SUITS YOUR TASTE<i aria-hidden="true">?</i></span></span><span class="small suitw" data-why-suit hidden>${suit.f.why} A tag only: your list stays as it is.</span>` : ''}</span><span class="cm">${days(b) != null ? html`${U.freshMeter(days(b))}<span class="lbl">DAY ${days(b)}</span>` : ''}</span></button>`; };
-    const s = sheet({ title: 'Choose a bag', body: html`${active().length ? '' : html`<div class="pickempty">${U.mug(true)}<p>No bags yet. Add the one you’re drinking, or brew the house recipe.</p></div>`}<div class="picklist">${active().map(row)}<button class="pickrow" data-pick="none" aria-pressed="${pr(!cur)}"><span class="sq house" aria-hidden="true"></span><span class="ct"><b>No bag: house recipe</b><span class="lbl">Just the calculator</span></span></button></div><div class="stack pickadd"><button class="btn block" data-pick="add">${icon('plus')} Add a bag</button></div>`, cls: 'short' });
+    const s = sheet({ title: 'Choose a bag', body: html`${active().length ? '' : html`<div class="pickempty">${U.mug(true)}<p>No bags yet. Add the one you’re drinking, or brew the house recipe.</p></div>`}<div class="picklist">${byRecent(active()).map(row)}<button class="pickrow" data-pick="none" aria-pressed="${pr(!cur)}"><span class="sq house" aria-hidden="true"></span><span class="ct"><b>No bag: house recipe</b><span class="lbl">Just the calculator</span></span></button></div><div class="stack pickadd"><button class="btn block" data-pick="add">${icon('plus')} Add a bag</button></div>`, cls: 'short' });
     const toggleWhy = r => { const w = $('[data-why-suit]', r); if (w) w.hidden = !w.hidden; };
     s.el.addEventListener('click', e => {
       if (e.target.closest('[data-info]')) { e.stopPropagation(); toggleWhy(e.target.closest('.pickrow')); return; }
@@ -343,7 +396,7 @@
     });
   }
   /* the adjusted recipe: each change with its one-line reason, the evidence, and the way back to the standard recipe */
-  const ROLE = { primary: 'MAIN CHANGE', also: 'ALSO', kept: 'KEPT', repeat: 'REPEAT', advice: 'ADVICE' };
+  const ROLE = { primary: 'MAIN CHANGE', kept: 'KEPT', repeat: 'REPEAT', advice: 'ALSO WORTH KNOWING' };
   /* a short sheet that says, in plain words, the rule behind each change */
   function openWhy(ad) {
     const R = C().RULES, kinds = [...new Set(ad.changes.filter(c => c.rule && R[c.rule]).map(c => c.rule))];
@@ -351,7 +404,7 @@
     if (!kinds.length) kinds.push('longer');
     sheet({ title: 'Why these changes', cls: 'short', body: html`<p class="lead">${ad.basis === 'cups' ? 'These come from patterns across your cups, matched to the usual extraction rules.' : 'This comes from your last cup alone, matched to the usual extraction rules, so it is a first guess.'}</p>
       ${kinds.map(k => html`<section class="whyr"><h3>${R[k].title}</h3><p class="prose-p">${R[k].text}</p></section>`)}
-      <p class="note-line">One change at a time, so the next cup tells you whether it helped.</p>`, footer: html`<button class="btn primary" data-close>Done</button>` });
+      <p class="note-line">One main change per cup, so the next cup tells you whether it helped. Anything marked KEPT already worked; a change that did not is not offered again.</p>`, footer: html`<button class="btn primary" data-close>Done</button>` });
   }
   function openAdaptSheet() {
     const p = plan(), ad = p.adapt, bean = p.bean; if (!ad || !bean) return;
@@ -359,14 +412,16 @@
     const body = () => html`<p class="lead">${stdOn(bean.id) ? 'The adjustment is off for this bag. This is what it would change.' : ad.headline}</p>
       ${ad.evidence ? html`<div class="lbl sub evh"><span>EVIDENCE</span><button class="tbtn" data-why="1">Why</button></div><p class="data adjev">${ad.evidence}</p>` : ''}
       ${ad.outcome ? html`<p class="outcome${ad.outcome.improved ? '' : ' worse'}">${ad.outcome.text}</p>` : ''}
-      <div class="lbl sub">WHAT CHANGES</div>
+      <p class="data adjtgt">${I().dialLine(ad.dial)}. Target ${C().fmtTime(C().targetTotal('pourover')[0])} to ${C().fmtTime(C().targetTotal('pourover')[1])}.</p>
+      <div class="lbl sub">${ad.mode === 'dialled' || ad.mode === 'confirm' || ad.mode === 'repeat' || ad.mode === 'settled' ? 'WHAT TO BREW' : 'WHAT CHANGES'}</div>
       <ul class="adjl">${ad.changes.map(c => html`<li><span class="lbl">${ROLE[c.role] || ''}${c.evConf ? ' · ' + c.evConf.toUpperCase() : ''}</span><b>${c.say}</b><span class="small">${c.why}</span>${c.ev && ad.basis === 'cups' ? html`<span class="small evl">${c.ev}.</span>` : ''}</li>`)}</ul>
       ${ad.drawdown ? html`<p class="data adjdd">${ad.drawdown.text}</p>` : ''}
       ${ad.nextBagNote ? html`<div class="lbl sub">NEXT BAG</div><p class="prose-p">${ad.nextBagNote}</p>` : ''}
       <p class="note-line">Heuristics drawn from your own cups for ${name}, not a promise. The grind is whatever the café gave you, so the levers here are the ones you control.</p>`;
     const foot = () => html`<button class="btn" data-std="1">${stdOn(bean.id) ? 'Use the adjusted recipe' : 'Use standard recipe'}</button><button class="btn primary" data-close>Done</button>`;
-    const s = sheet({ title: 'Adjusted for ' + name, body: body(), footer: foot(), cls: 'adjsheet' });
-    s.el.addEventListener('click', e => { if (e.target.closest('[data-why]')) { openWhy(ad); return; } if (e.target.closest('[data-std]')) { setStd(bean.id, !stdOn(bean.id)); haptic(6); s.close(); setTimeout(brewOut, 0); toast(stdOn(bean.id) ? 'Standard recipe for this bag.' : 'Adjusted recipe back on.'); } });
+    const extra = () => (ad.mode === 'dialled' ? html`<button class="tbtn" data-try="1">Try one thing</button>` : ad.mode === 'try' ? html`<button class="tbtn" data-try="0">Just repeat it</button>` : '');
+    const s = sheet({ title: 'Adjusted for ' + name, body: html`${body()}${extra()}`, footer: foot(), cls: 'adjsheet' });
+    s.el.addEventListener('click', e => { if (e.target.closest('[data-why]')) { openWhy(ad); return; } const t = e.target.closest('[data-try]'); if (t) { setTry(bean.id, t.dataset.try === '1'); haptic(6); s.close(); setTimeout(brewOut, 0); return; } if (e.target.closest('[data-std]')) { setStd(bean.id, !stdOn(bean.id)); haptic(6); s.close(); setTimeout(brewOut, 0); toast(stdOn(bean.id) ? 'Standard recipe for this bag.' : 'Adjusted recipe back on.'); } });
   }
   /* the strength a new bag starts at, and the way back to the standard ratio */
   function openPalateSheet() {
@@ -377,6 +432,17 @@
       ${pal.sentence ? html`<p class="small muted">${pal.sentence}</p>` : ''}<p class="note-line">${C().RULES.palate.text}</p>`, footer: html`<button class="btn" data-pal="off">Use the standard ratio</button><button class="btn primary" data-close>Done</button>` });
     s.el.addEventListener('click', e => { if (e.target.closest('[data-pal]')) { setPalOff(bean && bean.id, true); haptic(6); s.close(); setTimeout(brewOut, 0); toast('Standard ratio for this bag.'); } });
   }
+  /* where a new bag starts, and the way back to the standard recipe */
+  function openStartSheet() {
+    const p = plan(), st = p.start, bean = p.bean; if (!st || !bean) return;
+    const r = st.recipe, on = !stdOn(bean.id);
+    const s = sheet({ title: 'Starting point', cls: 'short', body: html`<p class="lead">${st.line}.</p><p class="prose-p">${st.why}</p>
+      <div class="lbl sub">RECIPE</div><p class="data">${C().recipeText(r)}</p><p class="note-line">From ${st.n} rated ${st.n === 1 ? 'cup' : 'cups'} on ${st.bags} ${st.bags === 1 ? 'bag' : 'bags'}. The bag’s age still sets the bloom. Your own cups of this bag take over after the first one.</p>`,
+      footer: html`<button class="btn" data-std="1">${on ? 'Use standard recipe' : 'Use this starting point'}</button><button class="btn primary" data-close>Done</button>` });
+    s.el.addEventListener('click', e => { if (e.target.closest('[data-std]')) { setStd(bean.id, on); haptic(6); s.close(); setTimeout(brewOut, 0); toast(on ? 'Standard recipe for this bag.' : 'Starting point back on.'); } });
+  }
+  const saveFailed = () => toast('Could not save. Storage may be full.');
+  window.addEventListener('unhandledrejection', e => { const r = e.reason; if (r && /Quota|Abort|Transaction/i.test(r.name || '')) saveFailed(); });
   /* once a cup is rated: keep the bag's "next bag" note current. An auto-written note is replaced; one the owner wrote or edited is left alone. */
   A.afterRate = async brew => {
     const bean = beanOf(brew.beanId); if (!bean || brew.rating == null) return;
@@ -402,16 +468,17 @@
     'adapt-sheet': openAdaptSheet,
     'palate-sheet': openPalateSheet,
     'set-palate': el => { db.settings.set({ usePalate: el.dataset.v === 'true' }); state.settings = db.settings.get(); A.rerender(); },
-    'keep-on': el => { keepOn = !keepOn; B.sound && B.sound.hold('keep', keepOn); el.setAttribute('aria-pressed', String(keepOn)); if (keepOn) holdLock(); else dropLock(); haptic(6); },
+    'keep-on': el => { keepOn = !keepOn; B.sound && B.sound.hold('keep', keepOn); el.setAttribute('aria-pressed', String(keepOn)); syncLock(); haptic(6); },
+    'start-sheet': openStartSheet,
     'set-scale': el => { db.settings.set({ timeOnScale: el.dataset.v === 'true' }); state.settings = db.settings.get(); A.rerender(); },
-    'set-method': el => { db.settings.set({ defaultMethod: el.dataset.v }); state.settings = db.settings.get(); draft.method = el.dataset.v; draft.brewer = ''; draft.ratio = null; saveDraft(); A.rerender(); },
+    'set-method': el => { db.settings.set({ defaultMethod: el.dataset.v }); state.settings = db.settings.get(); draft.method = el.dataset.v; draft.brewer = firstBrewer(el.dataset.v); draft.ratio = null; saveDraft(); A.rerender(); },
     orig: el => { const on = el.getAttribute('aria-pressed') !== 'true'; el.setAttribute('aria-pressed', String(on)); $('#gallery').classList.toggle('orig', on); },
     'vol-set': el => setVol(+el.dataset.v),
-    'brewing-now': async () => { const b = newBrew(plan()); b.pending = true; await A.saveBrew(b); haptic(6); A.rerender(); },
+    'brewing-now': async () => { const b = newBrew(plan()); b.pending = true; try { await A.saveBrew(b); } catch (e) { saveFailed(); return; } if (b.beanId) setTry(b.beanId, false); haptic(6); A.rerender(); },
     'rate-now': el => { const b = state.brews.find(x => x.id === el.dataset.v); if (b) A.openQuick(b); },
     'pend-discard': el => A.deleteBrewUndo(el.dataset.v, 'Brew discarded.'),
     'banner-dismiss': el => { flag(el.dataset.v, 2); A.rerender(); },
-    start: () => { const p = plan(), d = newBrew(p); haptic(6); B.rate.openTimer({ bean: p.bean, method: p.method, doseG: p.doseG, waterG: p.waterG, steps: p.steps, draft: d }); },
+    start: () => { const p = plan(), d = newBrew(p); if (d.beanId) setTry(d.beanId, false); haptic(6); B.rate.openTimer({ bean: p.bean, method: p.method, doseG: p.doseG, waterG: p.waterG, steps: p.steps, draft: d }); },
     'add-bag': () => B.rate.openBeanForm(null),
     'open-brew': el => { const b = state.brews.find(x => x.id === el.dataset.v); if (b && b.pending) A.openQuick(b); else A.rate(b, false); }
   });
@@ -459,15 +526,16 @@
   }
   const kvRow = (k, v) => html`<div class="kv"><span class="lbl">${k}</span><span>${v}</span></div>`;
   const textSec = (label, title, body, href) => html`<section class="sec"><div class="lbl">${label}</div><h3 class="h3">${title}</h3><p class="prose-p">${body}</p>${href ? html`<a class="tbtn" href="${href}">Read more</a>` : ''}</section>`;
-  /* Finished / Tossed: how a bag leaves the shelf. Shown near the top of the bag page. */
+  /* A bag that left the shelf says so at the top. For a bag on the shelf, Brew this leads and Finished / Tossed sit with the other actions at the foot. */
   function statusBlock(bean) {
     if (off(bean)) {
       const tossed = bean.status === 'tossed', d = bean.endedAt ? U.shortDate(bean.endedAt).toUpperCase() : '';
       const at = bean.endedAt ? C().daysBetween(bean.roastDate, bean.endedAt) : null;
       return html`<div class="offbar"><span class="endtag ${bean.status}">${tossed ? 'TOSSED' : 'FINISHED'}</span><span class="lbl">${[d, at != null && at >= 0 ? 'DAY ' + at : ''].filter(Boolean).join(' · ')}</span>${bean.endNote ? html`<span class="small offnote">${bean.endNote}</span>` : ''}<button class="btn sm" data-act="bean-back" data-v="${bean.id}">Back on the shelf</button></div>`;
     }
-    return html`<div class="grid2 endbtns"><button class="btn" data-act="bean-finish" data-v="${bean.id}">${icon('check')} Finished</button><button class="btn" data-act="bean-toss" data-v="${bean.id}">${icon('close')} Tossed</button></div>`;
+    return html`<button class="btn primary block leadbrew" data-act="brew-this" data-v="${bean.id}">${icon('play')} Brew this</button>`;
   }
+  const endBtns = bean => (off(bean) ? '' : html`<div class="grid2 endbtns"><button class="btn" data-act="bean-finish" data-v="${bean.id}">${icon('check')} Finished</button><button class="btn" data-act="bean-toss" data-v="${bean.id}">${icon('close')} Tossed</button></div>`);
   /* the parts of a blend: one collapsible card per component with its origin and process notes from the knowledge base */
   function compList(bean) {
     const kb = KB(), cs = C().origins(bean), shown = (bean.components || []).some(c => +c.share > 0);
@@ -494,10 +562,11 @@
     return html`<div class="bhero${hasPhoto ? ' photo' : ''}">
         ${hasPhoto ? html`<div class="gallery" id="gallery" aria-label="Photos">${bean.photoIds.map(p => html`<div class="gph pat p${U.bagPat(bean)}" data-photo="${p}" data-kind="full" role="img" aria-label="Photo of the bag, dithered"></div>`)}</div><button class="origbtn" data-act="orig" aria-pressed="false">Original</button>` : html`<span class="bgpat ${U.bagPatCls(bean)}" aria-hidden="true"></span><span class="plate bh-origin">${C().originText(bean)}</span>`}
         <button class="iconbtn favbtn" data-act="bean-fav" data-v="${bean.id}" aria-pressed="${pr(bean.favourite)}" aria-label="Favourite">${icon('heart')}</button>
-        <div class="bh-name"><span class="lbl">${bean.roaster} · ${bl ? 'BLEND' : U.PATNAMES[U.bagPat(bean)]}</span><h1 class="title">${bean.name}</h1></div></div>
+        <div class="bh-name"><span class="lbl">${[bean.roaster, bl ? 'BLEND' : ''].filter(Boolean).join(' · ')}</span><h1 class="title">${bean.name}</h1></div></div>
       ${statusBlock(bean)}
       <div class="stats"><div><span class="doto">${fr ? fr.days : '-'}</span><span class="lbl">Days off roast</span></div><div><span class="doto">${st.remaining != null ? st.remaining : '-'}</span><span class="lbl">G left</span></div><div><span class="doto">${st.cups}</span><span class="lbl">${st.cups === 1 ? 'Cup' : 'Cups'}</span></div></div>
       ${fr ? html`<div class="fresh"><div class="lbl">FRESHNESS</div>${U.freshMeter(fr.days)}<div class="legend"><span class="key win"></span><span class="small">Peak window 7 to 30 days</span><span class="key now"></span><span class="small">Today</span></div></div>` : html`<p class="muted small">Add a roast date to track freshness.</p>`}
+      ${(() => { const d = I().bagDial(bean, state.brews); return d ? html`<div class="dialsec"><div class="lbl">DIAL-IN ${dialDots(d)}</div><p class="data">${I().dialLine(d)}</p></div>` : ''; })()}
       ${(bean.bagNotes || []).length ? html`<div class="chips" aria-label="Bag notes">${bean.bagNotes.map(n => html`<span class="chip f static"><i class="${U.pat(U.notePat(n))}"></i>${n}</span>`)}</div>` : ''}
       ${bean.nextBagNote ? html`<section class="sec nbn"><div class="lbl">NEXT BAG</div><p class="prose-p">${bean.nextBagNote}</p><button class="tbtn" data-act="bean-edit" data-v="${bean.id}">Edit note</button></section>` : ''}
       <section class="sec"><div class="lbl">PROFILE</div><div class="kvs">${facts.map(f => kvRow(f[0], f[1]))}</div></section>
@@ -511,8 +580,9 @@
       ${bl ? compList(bean) : html`${o ? textSec('ORIGIN · ' + bean.country.toUpperCase(), bean.country, o.primer, '#/learn/o/' + encodeURIComponent(bean.country)) : ''}
       ${pro ? textSec('PROCESS', bean.process, pro.cupEffect + ' ' + pro.brewTip, '#/learn/p/' + encodeURIComponent(bean.process)) : ''}
       ${(bean.varieties || []).filter(v => kb.varieties[v]).map(v => textSec('VARIETY', v, kb.varieties[v].summary + ' ' + kb.varieties[v].cup))}`}
-      <div class="stack acts"><button class="btn primary block" data-act="brew-this" data-v="${bean.id}">${icon('play')} Brew this</button><button class="btn block" data-act="bean-note" data-v="${bean.id}">${icon('mail')} Write to the roaster</button>
+      <div class="stack acts">${off(bean) ? html`<button class="btn primary block" data-act="brew-this" data-v="${bean.id}">${icon('play')} Brew this</button>` : ''}<button class="btn block" data-act="bean-note" data-v="${bean.id}">${icon('mail')} Write to the roaster</button>
         <div class="grid2"><button class="btn" data-act="bean-edit" data-v="${bean.id}">${icon('edit')} Edit</button><button class="btn" data-act="bean-fav" data-v="${bean.id}" aria-pressed="${pr(bean.favourite)}">${icon('heart')} Favourite</button></div>
+        ${endBtns(bean)}
         <button class="btn danger block" data-act="bean-delete" data-v="${bean.id}">${icon('trash')} Delete bag</button></div>`;
   }
   Object.assign(B.acts, {
@@ -638,7 +708,7 @@
   })();
 
   /* ---------- Settings ---------- */
-  /* Install: one implementation for the top bar button and the Settings row. Shown whenever Bloom is not running installed. */
+  /* Install: one implementation, on the Settings row. A one-time hint points there while Bloom is not installed. */
   let installEvt = null, installed = false, lastTop = ['', []];
   const standalone = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
   const canInstall = () => !installed && !standalone();
@@ -666,7 +736,7 @@
         <div class="setrow"><span id="sp-l"><b>Use my taste for suggestions</b><span class="small muted">Nudges the ratio of a new bag toward your usual strength, tags the bag that suits you, and ranks Try next. Always shown, never silent.</span></span><button class="switch" role="switch" aria-checked="${pr(s.usePalate !== false)}" aria-labelledby="sp-l" data-act="set-palate" data-v="${s.usePalate !== false ? 'false' : 'true'}"><i></i></button></div>
         <div class="setrow"><span id="sw-l"><b>Volume is the coffee in the cup</b><span class="small muted">Off means the volume is the water you pour.</span></span><button class="switch" role="switch" aria-checked="${pr(s.volumeMode === 'cup')}" aria-labelledby="sw-l" data-act="set-mode" data-v="${s.volumeMode === 'cup' ? 'water' : 'cup'}"><i></i></button></div>
         ${Object.entries(KB().methods).map(([k, m]) => html`<div class="setrow two"><span class="lbl">${m.label}</span><label class="mini"><span class="lbl">Ratio 1:</span><input type="number" step="0.1" inputmode="decimal" data-set="methods.${k}.ratio" placeholder="${C().n(m.ratio, 16.7)}" value="${s.methods[k].ratio == null ? '' : s.methods[k].ratio}"></label><label class="mini"><span class="lbl">Temp °C</span><input type="number" inputmode="numeric" data-set="methods.${k}.tempC" placeholder="${C().n(m.tempC, 94)}" value="${s.methods[k].tempC == null ? '' : s.methods[k].tempC}"></label></div>`)}
-        <p class="small muted">Roast level adjusts these for each bag.</p></section>
+        <p class="small muted">Leave a temperature blank to let the bag's roast level set it. Roast level also nudges the ratio.</p></section>
       <section class="sec tight"><div class="lbl">YOUR ROASTERS</div>${s.roasters.map((r, i) => html`<div class="setrow"><span><b>${r.name}</b><span class="small muted">${r.city}</span></span><button class="iconbtn" data-act="roaster-del" data-v="${i}" aria-label="Remove ${r.name}">${icon('close')}</button></div>`)}
         <div class="grid2 addrow"><input type="text" id="rs-name" placeholder="Roaster" aria-label="Roaster name"><input type="text" id="rs-city" placeholder="City" aria-label="City"></div><button class="btn block" data-act="roaster-add">Add roaster</button></section>
       <section class="sec tight"><details class="disc"><summary><span class="lbl">HOME GRINDER · OPTIONAL</span>${icon('down')}</summary>
@@ -686,7 +756,8 @@
     if (i.usage != null && i.quota) { const f = Math.min(1, Math.max(i.usage / i.quota, 0.02)); set($('#store-meter'), U.dotRow(30, k => (k < Math.round(f * 30) ? 'on' : 'off'), 'Storage used: ' + bytes(i.usage) + ' of ' + bytes(i.quota), { r: 3 })); }
     el.textContent = i.usage != null ? 'Using ' + bytes(i.usage) + ' of ' + bytes(i.quota) + '. Storage is ' + (i.persisted ? 'protected from automatic clean-up.' : 'not yet marked persistent; it will be after you save a bag or cup.') : 'Storage size is not reported by this browser.';
   }
-  const csvCell = v => { const t = String(v == null ? '' : v); return /[",\n]/.test(t) ? '"' + t.replace(/"/g, '""') + '"' : t; };
+  /* a cell of text that a spreadsheet would read as a formula gets a leading apostrophe */
+  const csvCell = v => { let t = String(v == null ? '' : v); if (typeof v !== 'number' && /^[=+\-@\t\r]/.test(t)) t = "'" + t; return /[",\r\n]/.test(t) ? '"' + t.replace(/"/g, '""') + '"' : t; };
   async function deliver(blob, name) {
     const file = new File([blob], name, { type: blob.type });
     try { if (navigator.canShare && navigator.canShare({ files: [file] })) { await navigator.share({ files: [file], title: name }); return; } } catch (e) { if (e.name === 'AbortError') return; }
@@ -742,17 +813,21 @@
     if (name === 'bean') { back = '#/shelf'; label = 'Bag'; }
     else if (name === 'settings') { back = '#/'; label = 'Settings'; }
     else if (name === 'learn' && parts.length) { back = parts[0] === 'o' ? '#/learn/origins' : parts[0] === 'p' ? '#/learn/processes' : '#/learn'; label = parts[0] === 'a' ? 'Article' : 'Learn'; }
-    set($('#topbar'), html`${back ? html`<a class="iconbtn" href="${back}" aria-label="Back">${icon('back')}</a><span class="lbl bar-label">${label}</span>` : html`<span class="wordmark">BLOOM</span>`}<span class="grow"></span>${canInstall() ? html`<button class="instbtn" data-act="install" aria-label="Install Bloom">${icon('download')}<span>INSTALL</span></button>` : ''}<a class="iconbtn" id="gear" href="#/settings" aria-label="Settings">${icon('gear')}</a>`);
+    set($('#topbar'), html`${back ? html`<a class="iconbtn" href="${back}" aria-label="Back">${icon('back')}</a><span class="lbl bar-label">${label}</span>` : html`<span class="wordmark">BLOOM</span>`}<span class="grow"></span><a class="iconbtn" id="gear" href="#/settings" aria-label="Settings">${icon('gear')}</a>`);
   }
   function render(keepScroll) {
-    const parts = location.hash.replace(/^#\/?/, '').split('/').filter(Boolean).map(decodeURIComponent), name = parts[0] || '';
+    const unesc = v => { try { return decodeURIComponent(v); } catch (e) { return v; } };
+    const parts = location.hash.replace(/^#\/?/, '').split('/').filter(Boolean).map(unesc);
+    let name = parts[0] || '';
     if (name === 'add') { history.replaceState(null, '', '#/shelf'); route(); B.rate.openBeanForm(null); return; }
     const y = window.scrollY, main = $('#main');
     B.ui.release(scope);
     const views = { '': brewView, shelf: shelfView, journal: journalView, insights: B.views.insights, learn: () => B.views.learn(parts.slice(1)), bean: () => beanView(parts[1]), settings: settingsView };
-    if (name !== '' && keepOn) { keepOn = false; dropLock(); B.sound && B.sound.hold('keep', false); }
+    if (name !== '' && keepOn) { keepOn = false; B.sound && B.sound.hold('keep', false); }
+    if (B.globe && !(name === 'learn' && !parts[1])) B.globe.unmount();
     topbar(name, parts.slice(1));
-    main.dataset.screen = views[name] ? name || 'brew' : 'brew';
+    if (!Object.prototype.hasOwnProperty.call(views, name)) name = '';
+    main.dataset.screen = name || 'brew';
     try { set(main, (views[name] || brewView)()); }
     catch (e) { if (name === 'settings') throw e; set(main, problemView(e)); current = { name, path: parts.join('/') }; return; }
     const tab = ['bean'].includes(name) ? 'shelf' : name;
@@ -764,6 +839,7 @@
     if (name === 'learn' && !parts[1] && B.globe) B.globe.mount(main, scope);
     if (keepScroll) window.scrollTo(0, y); else if (name !== current.name || parts.join('/') !== current.path) window.scrollTo(0, 0);
     current = { name, path: parts.join('/') };
+    syncLock(); armDue();
   }
   /* something in the notebook could not be shown: say what, and keep the way out (export, Settings) open */
   function problemView(e) {
@@ -796,7 +872,13 @@
     const t = e.target;
     if (t.dataset.set) {
       const path = t.dataset.set.split('.'), s = db.settings.get();
-      if (path.length === 1) s[path[0]] = t.value; else s.methods[path[1]][path[2]] = t.value === '' ? null : +t.value;
+      if (path.length === 1) s[path[0]] = t.value;
+      else {
+        const range = path[2] === 'ratio' ? [13, 19, 'Ratio is kept between 1:13 and 1:19.'] : [80, 100, 'Temperature is kept between 80 and 100 °C.'];
+        let v = t.value === '' ? null : +t.value;
+        if (v != null && !(v >= range[0] && v <= range[1])) { v = Number.isFinite(v) ? C().clamp(v, range[0], range[1]) : null; t.value = v == null ? '' : v; toast(range[2]); }
+        s.methods[path[1]][path[2]] = v;
+      }
       db.settings.set(s); state.settings = db.settings.get();
     } else if (t.dataset.g) {
       const [i, k] = t.dataset.g.split('.'), gs = state.settings.grinders; gs[+i][k] = k === 'name' ? t.value : +t.value; db.settings.set({ grinders: gs });
@@ -812,6 +894,10 @@
   });
 
   /* ---------- boot ---------- */
+  function installHint() {
+    if (!canInstall() || db.ls.get('insthint') || document.querySelector('.sheet')) return;
+    db.ls.set('insthint', 1); toast('Install Bloom from Settings to use it like an app.');
+  }
   async function boot() {
     set($('#tabs'), html`${TABS.map(([h, l, k]) => html`<a class="tab" data-tab="${k}" href="#/${h}">${icon(k)}<span>${l}</span></a>`)}`);
     applyTheme(db.ls.get('theme', 'auto'));
@@ -822,7 +908,7 @@
     try { await db.repair(); } catch (e) { console.warn('repair skipped', e); }
     try { await load(); await expirePending(); } catch (e) { problem = e; }
     if (problem && location.hash !== '#/settings') { topbar('', []); set($('#main'), problemView(problem)); }
-    else { route(); maybePrompt(); }
+    else { route(); maybePrompt(); installHint(); }
     if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js').catch(() => {});
   }
   boot();

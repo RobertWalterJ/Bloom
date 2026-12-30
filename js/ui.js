@@ -22,7 +22,7 @@
     journal: '<path d="M6 3h12v18H6z"/><path d="M10 3v18M13.500 8H16M13.500 12H16"/>',
     insights: '<path d="M3 20.500h18M6 20V12M11 20V5M16 20v-6M21 20V9"/>',
     learn: '<path d="M3 5.500c3-1.200 6-.8 9 1.500 3-2.300 6-2.700 9-1.500v13c-3-1.200-6-.8-9 1.500-3-2.300-6-2.700-9-1.500z"/><path d="M12 7v13"/>',
-    gear: '<circle cx="12" cy="12" r="3.200"/><path d="M12 2.500v3M12 18.500v3M2.500 12h3M18.500 12h3M5.300 5.300l2.100 2.100M16.600 16.600l2.100 2.100M5.300 18.700l2.100-2.100M16.600 7.400l2.100-2.100"/>',
+    gear: '<path d="M10.2 2.500h3.6l.5 2.600 1.700.7 2.200-1.500 2.500 2.500-1.500 2.200.7 1.700 2.600.5v3.600l-2.600.5-.7 1.700 1.500 2.200-2.500 2.500-2.200-1.500-1.700.7-.5 2.600h-3.6l-.5-2.600-1.700-.7-2.200 1.500-2.500-2.500 1.500-2.200-.7-1.700-2.600-.5v-3.600l2.600-.5.7-1.700-1.500-2.200 2.500-2.500 2.200 1.500 1.700-.7z"/><circle cx="12" cy="13" r="3.200"/>',
     cone: '<path d="M3.500 4.500h17L15 13v5.500H9V13z"/><path d="M7 21h10"/>',
     press: '<path d="M7 9.500h10V20H7z"/><path d="M12 3v9M9 3h6M7 14h10"/>',
     aeropress: '<path d="M8 3h8M12 3v5"/><path d="M8.500 8H15.500v7H8.500z"/><path d="M6 15h12l-1.200 6H7.200z"/>',
@@ -100,7 +100,7 @@
     const scrim = document.createElement('div'); scrim.className = 'scrim';
     const el = document.createElement('div'); el.className = 'sheet' + (o.full ? ' full' : '') + (o.cls ? ' ' + o.cls : '');
     el.setAttribute('role', 'dialog'); el.setAttribute('aria-modal', 'true'); el.setAttribute('aria-label', o.title || 'Dialog'); el.tabIndex = -1;
-    set(el, html`<div class="grab" aria-hidden="true"></div><header><h2>${o.title}</h2><button class="iconbtn" data-close aria-label="Close">${icon('close')}</button></header><div class="body"></div>${o.footer ? html`<footer></footer>` : ''}`);
+    set(el, html`<div class="grab" aria-hidden="true"></div><header><h2>${o.title}</h2><button class="iconbtn" data-close aria-label="Close">${icon('close')}</button></header><div class="body" tabindex="0"></div>${o.footer ? html`<footer></footer>` : ''}`);
     const body = $('.body', el), footer = $('footer', el);
     const scope = { urls: [] };
     const s = { el, body, footer, scope, closed: false, opener: document.activeElement,
@@ -135,7 +135,7 @@
   window.addEventListener('popstate', () => {
     while (stack.length > ((history.state && history.state.sheet) || 0)) {
       const top = stack[stack.length - 1];
-      if (top.keep && top.keep()) { history.pushState({ sheet: stack.length }, ''); toast('A brew is running. Use Discard if you want to leave.'); return; }
+      if (top.keep && top.keep()) { history.pushState({ sheet: stack.length }, ''); toast('A brew is running. Tap Discard to leave.'); return; }
       popSheet();
     }
   });
@@ -216,10 +216,10 @@
   /* ---------- detent scale (replaces sliders). index is 0-based; none = nothing chosen yet ---------- */
   function detent({ key, n, index, labels, aria, cur }) {
     const set0 = index != null && index >= 0;
-    return raw(`<div class="detent" role="slider" tabindex="0" data-d="${esc(key)}" data-n="${n}" aria-label="${esc(aria || key)}" aria-valuemin="1" aria-valuemax="${n}" aria-valuenow="${set0 ? index + 1 : ''}"${cur ? ' data-cur="' + esc(cur) + '"' : ''}>${Array.from({ length: n }, (_, i) => `<i class="${set0 && i <= index ? (i === index ? 'cur' : 'on') : ''}"></i>`).join('')}</div>${labels ? `<div class="detent-l"><span>${esc(labels[0])}</span><span>${esc(labels[1])}</span></div>` : ''}`);
+    return raw(`<div class="detent" role="slider" tabindex="0" data-d="${esc(key)}" data-n="${n}" aria-label="${esc(aria || key)}" aria-valuemax="${n}" aria-valuenow="${set0 ? index + 1 : 0}" aria-valuemin="0"${set0 ? '' : ' aria-valuetext="Not set"'}${cur ? ' data-cur="' + esc(cur) + '"' : ''}>${Array.from({ length: n }, (_, i) => `<i class="${set0 && i <= index ? (i === index ? 'cur' : 'on') : ''}"></i>`).join('')}</div>${labels ? `<div class="detent-l"><span>${esc(labels[0])}</span><span>${esc(labels[1])}</span></div>` : ''}`);
   }
   function paintDetent(el, index) {
-    el.setAttribute('aria-valuenow', index + 1);
+    el.setAttribute('aria-valuenow', index + 1); el.setAttribute('aria-valuemin', 1); el.removeAttribute('aria-valuetext');
     [...el.children].forEach((c, i) => { c.className = i <= index ? (i === index ? 'cur' : 'on') : ''; });
   }
   (function detentEvents() {
@@ -248,7 +248,7 @@
   /* ---------- ring (Oura): value 0 to 1 ---------- */
   function ring({ value, text, unit, label, red, size = 104, aria }) {
     const r = 44, c = 2 * Math.PI * r, v = value == null ? 0 : clamp(value, 0, 1);
-    return raw(`<figure class="ringf" role="img" aria-label="${esc(aria || label + ' ' + text)}"><svg viewBox="0 0 104 104" width="${size}" height="${size}" aria-hidden="true"><circle class="trk" cx="52" cy="52" r="${r}"/>${v > 0 ? `<circle class="val${red ? ' red' : ''}" cx="52" cy="52" r="${r}" stroke-dasharray="${(c * v).toFixed(1)} ${c.toFixed(1)}" transform="rotate(-90 52 52)"/>` : ''}</svg><span class="rv">${esc(text)}${unit ? `<small>${esc(unit)}</small>` : ''}</span><figcaption class="lbl">${esc(label)}</figcaption></figure>`);
+    return raw(`<div class="ringf" role="img" aria-label="${esc(aria || label + ' ' + text)}"><svg viewBox="0 0 104 104" width="${size}" height="${size}" aria-hidden="true"><circle class="trk" cx="52" cy="52" r="${r}"/>${v > 0 ? `<circle class="val${red ? ' red' : ''}" cx="52" cy="52" r="${r}" stroke-dasharray="${(c * v).toFixed(1)} ${c.toFixed(1)}" transform="rotate(-90 52 52)"/>` : ''}</svg><span class="rv">${esc(text)}${unit ? `<small>${esc(unit)}</small>` : ''}</span><span class="lbl cap">${esc(label)}</span></div>`);
   }
 
   /* ---------- empty-state art made of dots ---------- */

@@ -103,7 +103,7 @@ module.exports = async L => {
   await check('no follow-up before 3 minutes; opens after', async () => {
     const { page } = await clockApp(); await brewNow(page);
     await comeBack(page, 2); eq(await count(page, '.sheet.quick'), 0, 'opened early');
-    await comeBack(page, 2); eq(await count(page, '.sheet.quick'), 1, 'did not open');
+    await comeBack(page, 3); eq(await count(page, '.sheet.quick'), 1, 'did not open');
     const t = await text(page, '.sheet.quick');
     ['Lots of gas', 'Barely bloomed', "Bloom didn't cover the bed", 'Sour', 'Bitter', 'Weak', 'Strong', 'More', 'More detail', 'I don’t remember', 'Discard'].forEach(w => has(t, w));
     has(t.toUpperCase(), 'BAG’S NOTES');
@@ -113,20 +113,20 @@ module.exports = async L => {
     eq(await count(page, '.sheet.quick'), 1);
   });
   await check('dismissing: banner on Brew, TO RATE in Journal, no second auto-open', async () => {
-    const { page } = await clockApp(); await brewNow(page); await comeBack(page, 4);
+    const { page } = await clockApp(); await brewNow(page); await comeBack(page, 5);
     await page.click('.sheet header [data-close]'); await page.clock.runFor(600);
     eq(await count(page, '#b-banner'), 1, 'banner'); await comeBack(page, 5); eq(await count(page, '.sheet'), 0, 'reopened');
     await go(page, '#/journal'); await page.clock.runFor(300); has((await text(page)).toUpperCase(), 'TO RATE · 1'); has(await text(page), 'PENDING');
     await go(page, '#/'); await page.clock.runFor(300); await page.click('#b-banner [data-act=banner-dismiss]'); eq(await count(page, '#b-banner'), 0);
   });
   await check('leaving via "More detail" without saving still counts as dismissed (opens once)', async () => {
-    const { page } = await clockApp(); await brewNow(page); await comeBack(page, 4);
+    const { page } = await clockApp(); await brewNow(page); await comeBack(page, 5);
     await page.click('.sheet [data-a=more]'); await page.clock.runFor(800);
     await page.click('.sheet header [data-close]'); await page.clock.runFor(800);
     await comeBack(page, 1); eq(await count(page, '.sheet.quick'), 0, 'quick sheet reopened by itself');
   });
   await check('Save needs a score, then stores rating, time and issues and shows the diagnosis', async () => {
-    const { page } = await clockApp(); await brewNow(page); await comeBack(page, 4);
+    const { page } = await clockApp(); await brewNow(page); await comeBack(page, 5);
     await page.click('.sheet [data-a=save]'); eq((await all(page, 'brews'))[0].pending, true, 'saved without a score');
     await page.locator('.sheet [data-star="4"]').click({ position: { x: 30, y: 10 } });
     await page.fill('#q-total', '315'); eq(await page.inputValue('#q-total'), '3:15');
@@ -135,7 +135,7 @@ module.exports = async L => {
     has((await text(page, '.sheet.full')).toUpperCase(), 'NEXT TIME');
   });
   await check('half score: left half of the fourth dot gives 3.5', async () => {
-    const { page } = await clockApp(); await brewNow(page); await comeBack(page, 4);
+    const { page } = await clockApp(); await brewNow(page); await comeBack(page, 5);
     await page.locator('.sheet [data-star="4"]').click({ position: { x: 3, y: 10 } }); eq(await page.getAttribute('.sheet .cups', 'aria-valuenow'), '3.5');
   });
   await check('slow time offers a one-tap clogged filter hint, not pre-selected', async () => {
@@ -144,13 +144,13 @@ module.exports = async L => {
     eq(await page.getAttribute('.sheet #q-is [data-is=clogged]', 'aria-pressed'), 'false');
   });
   await check("I don't remember: kept as NOT RATED", async () => {
-    const { page } = await clockApp(); await brewNow(page); await comeBack(page, 4);
+    const { page } = await clockApp(); await brewNow(page); await comeBack(page, 5);
     await page.click('.sheet [data-a=idk]'); await page.clock.runFor(1000);
     const [b] = await all(page, 'brews'); eq([b.pending, b.rating], [false, null]);
     await go(page, '#/journal'); await page.clock.runFor(300); has(await text(page), 'NOT RATED');
   });
   await check('Discard removes the brew and Undo restores it', async () => {
-    const { page } = await clockApp(); await brewNow(page); await comeBack(page, 4);
+    const { page } = await clockApp(); await brewNow(page); await comeBack(page, 5);
     await page.click('.sheet [data-a=discard]'); await page.clock.runFor(800);
     eq((await all(page, 'brews')).length, 0); await page.click('#undo-toasts .undo'); await page.clock.runFor(600);
     eq((await all(page, 'brews')).length, 1);

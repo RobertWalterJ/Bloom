@@ -23,6 +23,7 @@
     offline: 'Offline. Changes will sync later.',
     badurl: 'That address did not answer like a Bloom server. Check it and try again.',
     claimed: 'This server is already linked to another device. Use Link another device on that one.',
+    closed: 'This server’s setup window has closed. Reopen it (see the server’s read-me), then connect again.',
     unauthorized: 'The server did not accept this device’s key. Disconnect and link it again.',
     server: 'The server had a problem. Bloom will try again.'
   };
@@ -47,7 +48,8 @@
     if (res.status === 401) throw new SyncError('unauthorized', WORDS.unauthorized);
     if (!res.ok && !o.raw) {
       let msg = ''; try { msg = (await res.json()).error || ''; } catch (e) { /* ignore */ }
-      const err = new SyncError(res.status === 409 ? 'claimed' : res.status >= 500 ? 'server' : 'request', res.status === 409 ? WORDS.claimed : (res.status >= 500 ? WORDS.server : 'The server refused a request' + (msg ? ' (' + msg + ')' : '') + '.'));
+      const code = res.status === 409 ? 'claimed' : msg === 'claim window closed' ? 'closed' : res.status >= 500 ? 'server' : 'request';
+      const err = new SyncError(code, WORDS[code] || 'The server refused a request' + (msg ? ' (' + msg + ')' : '') + '.');
       err.status = res.status; err.detail = msg; throw err;
     }
     return res;

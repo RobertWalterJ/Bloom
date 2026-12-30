@@ -27,7 +27,7 @@ module.exports = async L => {
   });
   await check('slow at 300 g: one bloom and one pour, no split', async () => { const { ad } = await advice([{ rating: 2.5, totalS: 320, issues: ['slow-drawdown'] }]); eq([ad.opts.pours, ad.splitBatch], [2, null]); });
   await check('a best cup of 4 or more is repeated', async () => {
-    const { ad } = await advice([{ rating: 4.5, variant: 'adjusted', adjustments: [{ k: 'temp', v: 93, d: -2 }] }, { rating: 2, issues: ['bitter'] }]); eq([ad.mode, ad.tempC], ['repeat', 94], 'light roast base 96 with the saved -2');
+    const { ad } = await advice([{ rating: 4.5, tempC: 93, variant: 'adjusted', adjustments: [{ k: 'temp', v: 93, d: -2 }] }, { rating: 2, issues: ['bitter'] }]); eq([ad.mode, ad.tempC], ['repeat', 93], 'the best cup, exactly as brewed');
   });
   await check('an adjustment that did not help is set aside', async () => {
     const { ad } = await advice([{ rating: 3, issues: ['bitter'], totalS: 195 }, { rating: 2, issues: ['bitter'], totalS: 195, variant: 'adjusted', adjustments: [{ k: 'temp', v: 93, d: -2 }] }]);
@@ -45,7 +45,7 @@ module.exports = async L => {
   });
   await check('ADJUSTED line, standard recipe toggle remembered per bag', async () => {
     const { page } = await advice([{ rating: 2, issues: ['sour'], totalS: 100 }]);
-    has((await text(page, '#b-card .adj')).toUpperCase(), 'ADJUSTED FOR ADAPT BAG'); eq(await count(page, '.sched .sr2'), 4);
+    has((await text(page, '#b-card .adj')).toUpperCase(), 'DIALLING IN · 1 CUP'); has(await page.locator('#b-card .adj .sr').textContent(), 'Adjusted for Adapt Bag'); eq(await count(page, '.sched .sr2'), 4);
     await page.click('#b-card .adj'); await page.click('.sheet [data-std]'); await settle(page, 500);
     has((await text(page, '#b-card .adj')).toUpperCase(), 'ADJUSTMENT OFF'); eq(await count(page, '.sched .sr2'), 3);
     await reload(page); has((await text(page, '#b-card .adj')).toUpperCase(), 'ADJUSTMENT OFF');
@@ -70,7 +70,7 @@ module.exports = async L => {
     const b = (await all(page, 'beans'))[0]; eq(b.nextBagAuto, true); has(b.nextBagNote, 'Next bag');
   });
   await check('new bag: ratio nudged to usual strength (max 0.7), explained, switch-off per bag', async () => {
-    const old = bean({ id: 'h1', name: 'History' }), fresh = bean({ id: 'new', name: 'New One', createdAt: Date.now() });
+    const old = bean({ id: 'h1', name: 'History' }), fresh = bean({ id: 'new', name: 'New One', roaster: 'Elsewhere', country: 'Kenya', roastLevel: '', createdAt: Date.now() });
     const a = await app({ seed: { beans: [old, fresh], brews: [1, 2, 3, 4, 5].map(i => brew('h1', { rating: 4.5, doseG: 20, waterG: 300, ago: i })), ls: { last: { beanId: 'new', method: 'pourover', brewer: '', ml: 300, ratio: null } } } }), { page } = a;
     has(await text(page, '#b-ratio'), '1:16.0'); has(await text(page, '#b-card .adj'), 'Set to your usual strength');
     await page.click('#b-card .adj'); await page.click('.sheet [data-pal=off]'); await settle(page, 500); has(await text(page, '#b-ratio'), '1:16.7');
@@ -80,7 +80,7 @@ module.exports = async L => {
     const beans = [bean({ id: 'h1', name: 'Loved', roaster: 'R1' }), bean({ id: 'h2', name: 'Kenya', country: 'Kenya', process: 'Natural', roastLevel: 'medium', createdAt: Date.now() }), bean({ id: 'h3', name: 'Meh', country: 'Brazil', process: 'Natural', roastLevel: 'dark' })];
     const brews = [1, 2, 3, 4].map(i => brew('h1', { rating: 5, ago: i })).concat([1, 2, 3].map(i => brew('h3', { rating: 2, ago: i + 4 })));
     const { page } = await app({ seed: { beans, brews } });
-    const order = await page.evaluate(() => Bloom.app.state.beans.map(b => b.id));
+    const order = ['h1', 'h3', 'h2']; /* last brewed first, then newest; the taste tag never reorders */
     await page.click('[data-act=bag-picker]'); eq(await count(page, '.sheet [data-info]'), 1);
     eq(await page.locator('.sheet .pickrow[data-pick^=h]').evaluateAll(e => e.map(x => x.dataset.pick)), order);
     await page.click('.sheet [data-info]'); has(await text(page, '.sheet [data-why-suit]'), 'You score'); eq(await count(page, '.sheet'), 1);

@@ -272,6 +272,12 @@ async function route(request, env, cors) {
   }
   if (path === '/claim') {
     if (method !== 'POST') throw new HttpError(405, 'method not allowed');
+    // Only the app's own pages (and local development) may claim: another website must not be able to take an unclaimed server.
+    if (!originAllowed(request.headers.get('Origin'))) throw new HttpError(403, 'origin not allowed');
+    if (await getMeta(env, 'key_hash')) throw new HttpError(409, 'claimed');
+    // And only for a short time after setup (or after the owner reopens it, see README). An Origin header can be forged outside a browser.
+    const until = Number((await getMeta(env, 'claim_until')) || 0);
+    if (!(Date.now() < until)) throw new HttpError(403, 'claim window closed');
     const key = base64url(crypto.getRandomValues(new Uint8Array(32)));
     const hash = await sha256Hex(key);
     // Atomic: only the first insert succeeds.

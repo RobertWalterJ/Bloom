@@ -41,6 +41,7 @@
       each(o, 'roastLevel roastDate openedDate', v => text(v, 40));
       each(o, 'notes', v => text(v, 20000)); each(o, 'nextBagNote endNote', v => text(v, 2000));
       each(o, 'price weightG altitudeM createdAt updatedAt endedAt', numOrNull);
+      each(o, 'price weightG', v => (v < 0 ? null : v));
       o.photoIds = (Array.isArray(o.photoIds) ? o.photoIds : []).filter(okId).slice(0, 50);
       o.varieties = texts(o.varieties, 30, 100); o.bagNotes = texts(o.bagNotes, 60, 200);
       if (o.components !== undefined) o.components = (Array.isArray(o.components) ? o.components : []).filter(isObj).slice(0, 5).map(c => {
@@ -57,6 +58,9 @@
       if (!Object.prototype.hasOwnProperty.call(methods, o.method)) o.method = 'pourover';
       each(o, 'brewer volumeMode variant beanName beanRoaster', v => text(v, 200)); each(o, 'comment', v => text(v, 20000));
       each(o, 'at updatedAt doseG waterG ratio tempC targetMl', numOrNull);
+      /* numbers no brew can have are pulled into range */
+      each(o, 'doseG', v => Math.min(100, Math.max(0, v))); each(o, 'waterG', v => Math.min(3000, Math.max(0, v))); each(o, 'targetMl', v => Math.min(3000, Math.max(0, v)));
+      if (o.tempC != null) o.tempC = o.tempC > 0 ? Math.min(100, Math.max(50, o.tempC)) : null;
       if (!o.at) o.at = o.updatedAt || Date.now();
       const r = numOrNull(o.rating); o.rating = r != null && r > 0 && r <= 5 ? r : null;
       o.tasted = texts(o.tasted, 60, 200); o.issues = texts(o.issues, 40, 60);
@@ -92,7 +96,7 @@
     each(o, 'volumeMode defaultMethod defaultGrinder units', v => text(v, 200)); each(o, 'updatedAt', v => clampTime(numOrNull(v) || 0));
     if (o.roasters !== undefined) o.roasters = (Array.isArray(o.roasters) ? o.roasters : []).filter(isObj).slice(0, 100).map(r => ({ name: text(r.name, 200), city: text(r.city, 200) })).filter(r => r.name);
     if (o.grinders !== undefined) o.grinders = (Array.isArray(o.grinders) ? o.grinders : []).filter(isObj).slice(0, 30).map(g => ({ name: text(g.name, 200), min: numOrNull(g.min) || 0, max: numOrNull(g.max) || 0, unit: text(g.unit, 20) || 'setting' }));
-    if (o.methods !== undefined) { const m = {}; if (isObj(o.methods)) ['pourover', 'frenchpress', 'aeropress'].forEach(k => { if (isObj(o.methods[k])) m[k] = { ratio: numOrNull(o.methods[k].ratio), tempC: numOrNull(o.methods[k].tempC) }; }); o.methods = m; }
+    if (o.methods !== undefined) { const m = {}; if (isObj(o.methods)) ['pourover', 'frenchpress', 'aeropress'].forEach(k => { if (isObj(o.methods[k])) { const within = (v, lo, hi) => (v == null ? null : Math.min(hi, Math.max(lo, v))); m[k] = { ratio: within(numOrNull(o.methods[k].ratio), 13, 19), tempC: within(numOrNull(o.methods[k].tempC), 80, 100) }; } }); o.methods = m; }
     return o;
   }
 
@@ -374,6 +378,7 @@
     const have = { beans: new Map((await db.all('beans')).map(x => [x.id, x])), brews: new Map((await db.all('brews')).map(x => [x.id, x])) };
     const photoIds = new Set((await db.all('photos')).map(p => p.id));
     const res = { added: 0, updated: 0, skipped: 0, photos: 0, repaired: 0, badPhotos: 0 };
+    const fresh = new Set();
     for (const p of Array.isArray(data.photos) ? data.photos : []) {
       if (!isObj(p) || !p.data) continue;
       const id = fixId(p.id);
@@ -382,8 +387,10 @@
         if (typeof p.data !== 'string' || !/^data:image\//i.test(p.data)) throw new Error('not an embedded image');
         const blob = await (await fetch(p.data)).blob();
         const full = await db.makePhoto(blob, p.beanId ? fixId(p.beanId) : p.beanId);
+        /* a JPEG that is already within Bloom's size is kept byte for byte, so export and import never degrade it */
+        if (blob.type === 'image/jpeg' && blob.size <= MAX_PHOTO && Math.max(numOrNull(p.w) || 0, numOrNull(p.h) || 0) <= 1600 && Math.max(numOrNull(p.w) || 0, numOrNull(p.h) || 0) > 0) full.blob = blob;
         await db.put('photos', Object.assign(full, { id, at: numOrNull(p.at) || full.at }), { keep: true });
-        photoIds.add(id); res.photos++;
+        photoIds.add(id); fresh.add(id); res.photos++;
       } catch (e) { if (e && e.name === 'QuotaExceededError') throw e; res.badPhotos++; }
     }
     const merge = async (store, list) => {
@@ -398,6 +405,13 @@
     };
     const beans = data.beans.map(b => Object.assign({}, b, { photoIds: (Array.isArray(b.photoIds) ? b.photoIds : []).map(fixId).filter(id => photoIds.has(id)) }));
     await merge('beans', beans);
+    /* photos that arrive after their bag (an export without photos imported first) are attached to it */
+    for (const b of beans) {
+      const cur = have.beans.get(fixId(b.id)); if (!cur) continue;
+      const stored = await db.get('beans', cur.id); if (!stored) continue;
+      const missing = b.photoIds.filter(id => fresh.has(id) && !(stored.photoIds || []).includes(id));
+      if (missing.length) { stored.photoIds = (stored.photoIds || []).concat(missing); await db.put('beans', stored, { keep: true }); res.updated++; res.skipped = Math.max(0, res.skipped - 1); }
+    }
     await merge('brews', data.brews);
     importSettings(data.settings);
     return res;

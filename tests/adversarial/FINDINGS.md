@@ -4,13 +4,14 @@ Tested against the working tree with local Chromium (400 x 860) and a local `wra
 
 Confirmed: 2 critical, 10 high, 15 medium, 5 low. Suspected: 3.
 
-## Status after the safety pass (v16, not yet committed or deployed)
+## Status after Pass 1 (v17, not yet committed or deployed)
 
-- Fixed: C1, C2, H1, H2, H3, H4, H5, H6, H7, H8, H9, H10, M7, M11, M12, M14, M15, L5.
-- Partly: M1 (the dialog now says the notebook is uploaded; no extra warning for an unfamiliar host). M5 (numbers must be finite, but ranges are not checked). L3 (long names are capped at 200 characters but an unbroken one still widens the page).
-- Open, for Pass 1: M2, M3, M4, M6, M8, M9, M10, M13, L1, L2, L4.
-- Suspected D1 query limit: handled in code (not verified against the live worker or current Cloudflare docs). Slow clock and mixed-versions suspicions: open (the service worker now revalidates, which narrows the second).
-- Fixes to H5 (server side), L5 and the D1 limit take effect only after the worker is redeployed.
+- Fixed in v16: C1, C2, H1, H2, H3, H4, H5, H6, H7, H8, H9, H10, M7, M11, M12, M14, M15, L5.
+- Fixed in v17: M2, M3, M4, M5, M6, M8, M9, M10, M13, L1, L2, L3, L4 (bag edits; two tabs editing the same cup still use last write wins).
+- Partly: M1 (the dialog says the notebook is uploaded; no extra warning for an unfamiliar host).
+- Suite: 73 of 73 pass.
+- M2, H5 (server side), L5 and the D1 limit take effect only after the worker is redeployed.
+- Suspected D1 query limit: handled in code (not verified against the live worker). Slow clock and mixed-versions suspicions: open.
 - The descriptions below are as found; line numbers predate the fixes.
 
 ## Critical

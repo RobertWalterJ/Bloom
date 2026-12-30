@@ -112,6 +112,7 @@ Reference: Poolsuite FM. The whole app is **two tones**, ink and cream, plus a s
 **Palette**
 - Light: `--bg: #EEE6D2` (cream), `--ink: #1C1A15`, `--ink-2: #4A453A`, `--ink-3: #7D7666`, `--panel: #E3DAC3`, `--raised: #F6F0E1`, `--rule: #CFC5AC`, `--dot: #C9BEA3`.
 - Dark: invert the pair: `--bg: #15130F`, `--ink: #EEE6D2`, `--ink-2: #BDB4A0`, `--ink-3: #7F7867`, `--panel: #201D17`, `--raised: #2A261E`, `--rule: #322D24`, `--dot: #3A342A`.
+- Accessibility (v17): tertiary text `--ink-3` is `#605A4C` (dark `#989077`) so it reaches 4.5:1 on bg, panel and raised. Red **text** uses `--red-text: #B02214` (dark `#FF6450`); `--red` stays for fills, dots and large numerals.
 - `--red: #E0301E` (dark: `#FF4A33`) only for: live state (timer progress, current value markers), the cup dot on the extraction map, "missed" notes, destructive actions. Nothing else is coloured.
 - The retro colour palette in section 2 is retired. **Flavour families and bag identities are encoded by 1-bit patterns**, not colours: e.g. Fruity = fine dots, Floral = small diamonds, Sweet = 50% checker, Nutty & cocoa = diagonal lines, Spice = crosshatch, Sour & fermented = horizontal stripes, Green & vegetal = vertical stripes, Roasted = dense 75% dots, Other = sparse dots; bags hash into the same 9 plus brick and zigzag. Patterns are tiny SVG `<pattern>`s or CSS gradients drawn in `--ink` on `--bg`, so they invert with the theme. Always paired with a text label (never pattern alone).
 

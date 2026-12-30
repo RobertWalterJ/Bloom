@@ -32,13 +32,19 @@ test('health before claim', async () => {
   assert.ok(j.version);
 });
 
+test('claim needs the app origin', async () => {
+  assert.equal((await call('/claim', { method: 'POST' })).status, 403);
+  assert.equal((await call('/claim', { method: 'POST', headers: { Origin: 'https://evil.example' } })).status, 403);
+  assert.equal((await (await call('/health')).json()).claimed, false);
+});
+
 test('claim returns key once, second claim is 409', async () => {
-  const r = await call('/claim', { method: 'POST' });
+  const r = await call('/claim', { method: 'POST', headers: { Origin: ORIGIN } });
   const j = await r.json();
   assert.equal(r.status, 200);
   assert.ok(j.key && j.key.length >= 40);
   KEY = j.key;
-  const r2 = await call('/claim', { method: 'POST' });
+  const r2 = await call('/claim', { method: 'POST', headers: { Origin: ORIGIN } });
   assert.equal(r2.status, 409);
   assert.deepEqual(await r2.json(), { error: 'claimed' });
   assert.equal((await (await call('/health')).json()).claimed, true);

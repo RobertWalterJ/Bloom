@@ -19,7 +19,7 @@
 
   /* ---------- score: five tactile dots, half steps by tapping the left half ---------- */
   function scoreHtml(v) {
-    return html`<div class="score" id="r-score"><div class="cups" role="slider" tabindex="0" aria-label="Rating" aria-valuemin="0.5" aria-valuemax="5" aria-valuenow="${v || 0}" aria-valuetext="${v ? v + ' out of 5' : 'No rating yet'}">${[1, 2, 3, 4, 5].map(i => html`<button type="button" tabindex="-1" data-star="${i}" aria-hidden="true" class="${v >= i ? 'full' : v >= i - 0.5 ? 'half' : ''}"><i></i></button>`)}</div><span class="doto sc">${v ? v : '0'}</span></div>`;
+    return html`<div class="score" id="r-score"><div class="cups" role="slider" tabindex="0" aria-label="Rating" aria-valuemin="0.5" aria-valuemax="5" aria-valuenow="${v || 0}" aria-valuetext="${v ? v + ' out of 5' : 'No rating yet'}">${[1, 2, 3, 4, 5].map(i => html`<span data-star="${i}" aria-hidden="true" class="${v >= i ? 'full' : v >= i - 0.5 ? 'half' : ''}"><i></i></span>`)}</div><span class="doto sc">${v ? v : '0'}</span></div>`;
   }
 
   /* ---------- timer: always the dark palette ---------- */
@@ -40,7 +40,7 @@
           <div class="tclock"><span id="t-clock" class="doto" role="timer" aria-live="off">0:00</span><span class="lbl">${plan.method === 'frenchpress' ? 'Steep' : 'Target'} ${C().fmtTime(tgt[0])} to ${C().fmtTime(tgt[1])}</span></div></div>
         <div class="tnow"><div class="lbl" id="t-now"></div><div class="tbig" id="t-goal" aria-live="polite"></div><div class="lbl tnext" id="t-next"></div></div>
         <div class="tbtns" id="t-btns"></div>
-        <button class="tbtn" data-a="manual">Log without timer</button>
+        <div class="trow2"><button class="tbtn" data-a="manual">Log without timer</button><button class="tbtn danger" data-a="discard" data-quiet>Discard</button></div>
       </div>` });
 
     function wakeOn() { try { if (navigator.wakeLock) navigator.wakeLock.request('screen').then(w => { wake = w; }).catch(() => {}); } catch (e) { /* ignore */ } }
@@ -83,6 +83,7 @@
       else if (a === 'pause') { if (running) { base = elapsed(); running = false; releaseWake(); SND().hold('timer', false); } else { t0 = clock(); running = true; wakeOn(); SND().hold('timer', true); } buttons(); }
       else if (a === 'lap') { laps.push({ label: miles[laps.length].lap, atS: Math.round(elapsed()) }); haptic(30); buttons(); }
       else if (a === 'finish') finish();
+      else if (a === 'discard') { discard = true; running = false; clearInterval(timer); s.close(); if (started) toast('Brew discarded. Nothing was saved.'); }
       else if (a === 'manual') {
         discard = true; s.close();
         const brew = Object.assign({}, plan.draft, { at: Date.now(), pending: true });
@@ -117,9 +118,7 @@
   /* ---------- times: typing digits auto-formats to m:ss (315 -> 3:15, 45 -> 0:45) ---------- */
   const digitsToTime = v => { const d = String(v || '').replace(/\D/g, '').replace(/^0+/, '').slice(0, 4); if (!d) return ''; return d.length <= 2 ? '0:' + d.padStart(2, '0') : d.slice(0, -2) + ':' + d.slice(-2); };
   const timeToS = t => { const m = /^(\d+):(\d{2})$/.exec(t || ''); return m ? +m[1] * 60 + +m[2] : null; };
-  const POUR_TOTALS = [165, 180, 195, 210, 225];
   function totalChips(method) {
-    if (method === 'pourover') return POUR_TOTALS;
     const [lo, hi] = C().targetTotal(method), mid = (lo + hi) / 2, step = Math.max(15, Math.round((hi - lo) / 4 / 15) * 15);
     return [-2, -1, 0, 1, 2].map(k => Math.round((mid + k * step) / 15) * 15);
   }
@@ -164,6 +163,8 @@
     const draft = opts && opts.dx ? null : draftFor(d);
     const totalNow = () => (fp ? d.timing.steepS || d.timing.totalS : d.timing.totalS) || 0;
     const lapList = C().recipe(d.method, d.doseG || 15, d.waterG || 250, d.pourPlan).filter(s => s.lap && !SKIP_LAPS.includes(s.lap));
+    const OLD_LAP = { 'Pour 2 done': ['First pour done', 'Pour done'], 'Pour 3 done': ['Second pour done'] };
+    d.timing.laps.forEach(x => { const now = lapList.find(l => (OLD_LAP[l.lap] || []).includes(x.label)); if (now) x.label = now.lap; });
     const lapNow = l => (d.timing.laps.find(x => x.label === l.lap) || {}).atS || 0;
     const fromTimer = d.timing.laps.length > 0;
     const fams = []; KB().flavours.forEach(f => { let e = fams.find(x => x.family === f.family); if (!e) fams.push(e = { family: f.family, subs: [] }); e.subs.push(f); });
@@ -217,7 +218,11 @@
     const addTasted = list => list.forEach(n => { if (!d.tasted.some(x => x.toLowerCase() === n.toLowerCase())) d.tasted.push(n); });
 
     function sync() { // clean the draft into a saved brew
-      d.doseG = num(d.doseG) || 0; d.waterG = num(d.waterG) || 0; d.tempC = num(d.tempC);
+      let fixed = false;
+      const keep = (v, lo, hi) => { if (v == null) return v; const c = Math.min(hi, Math.max(lo, v)); if (c !== v) fixed = true; return c; };
+      d.doseG = keep(num(d.doseG), 1, 100) || 0; d.waterG = keep(num(d.waterG), 20, 2000) || 0; d.tempC = keep(num(d.tempC), 50, 100);
+      if (d.timing.totalS) d.timing.totalS = keep(d.timing.totalS, 0, 3600);
+      if (fixed) toast('Some numbers were out of range and were corrected.');
       d.ratio = d.doseG ? Math.round(d.waterG / d.doseG * 10) / 10 : d.ratio;
       const g = d.grind; g.setting = num(g.setting); g.descriptor = (g.descriptor || '').trim();
       const ng = C().normGrind(g, grinders); g.index = ng.index != null ? ng.index : g.index != null ? g.index : null;
@@ -227,6 +232,7 @@
       d.updatedAt = Date.now(); if (d.pending) d.pending = false;
       if (!d.at) d.at = Date.now();
     }
+    const setTitle = t => { const h = $('header h2', s.el); if (h) h.textContent = t; s.el.setAttribute('aria-label', t); };
     function showDx() {
       const dx = I().diagnose(d, bean, { grinders }), bn = dx.bagNotes;
       const prevB = S.brews.filter(b => b.beanId === d.beanId && b.id !== d.id && b.rating != null && b.at < d.at).sort((a, b) => b.at - a.at)[0];
@@ -234,15 +240,18 @@
       let [first, ...more] = dx.nextTime;
       const adv = bean.id ? I().nextAdvice(bean, d.method, S.brews, S.settings, d.waterG, d.brewer) : null;   // same adapt logic as the Brew screen
       if (adv && adv.first) { first = adv.first; more = adv.more; }
+      const again = adv && ['repeat', 'confirm', 'dialled', 'settled'].includes(adv.mode);
       s.render(html`<div class="dxv">
+        <div class="verdict ${dx.verdict}">${dx.verdictLabel}</div><p class="headline">${dx.headline}</p>${adv && adv.outcome ? html`<p class="outcome">${adv.outcome}</p>` : ''}
+        <div class="one"><span class="lbl">${again || (adv && adv.mode === 'hold') || dx.verdict === 'balanced' ? 'Next time' : 'Change this one thing'}</span><p>${first}</p></div>
+        ${more.length ? html`<div class="lbl">${adv && adv.first ? 'ALSO' : 'OR, ANOTHER DAY'}</div><ul class="tight">${more.map(r => html`<li>${r}</li>`)}</ul>` : ''}${adv && adv.basis ? html`<p class="small muted basis">${adv.basis}</p>` : ''}
         ${extractionMap(dx, d, prevPt)}
         <p class="legend-l">A simplified brew control chart. Left is under-extracted, right is over-extracted, up is stronger. The red dot is this cup${prevPt ? ', the ring is your previous cup of this bag' : ''}.</p>
-        <div class="verdict ${dx.verdict}">${dx.verdictLabel}</div><p class="headline">${dx.headline}</p>${adv && adv.outcome ? html`<p class="outcome">${adv.outcome}</p>` : ''}
         ${dx.reasons.length ? html`<div class="lbl">WHY</div><ul class="tight">${dx.reasons.map(r => html`<li>${r}</li>`)}</ul>` : ''}
         ${dx.roast && dx.roast.length ? html`<div class="lbl">ROAST OR FRESHNESS, NOT BREW</div><ul class="tight roastsig">${dx.roast.map(r => html`<li>${r.line}</li>`)}</ul>` : ''}
-        <div class="lbl">NEXT TIME</div><div class="one"><span class="lbl">Change this one thing</span><p>${first}</p></div>${more.length ? html`<ul class="tight">${more.map(r => html`<li>${r}</li>`)}</ul>` : ''}${adv && adv.basis ? html`<p class="small muted basis">${adv.basis}</p>` : ''}
         ${bn ? html`<div class="lbl">THE BAG VS YOUR CUP</div><div class="chips">${bn.found.map(n => html`<span class="chip f on static"><i class="${U.pat(U.notePat(n))}"></i>${n} · found</span>`)}${bn.faint.map(n => html`<span class="chip f static faintc"><i class="${U.pat(U.notePat(n))}"></i>${n} · faint</span>`)}${bn.missed.map(n => html`<span class="chip f static missc"><i class="${U.pat(U.notePat(n))}"></i>${n} · missed</span>`)}</div><p>${bn.text}</p>` : ''}
         <p class="muted small">Saved to your journal. A guide, not a verdict: your taste gets the last word.</p></div>`);
+      setTitle('How it went');
       s.body.scrollTop = 0;
       s.renderFooter(html`<button class="btn" data-a="edit">Edit cup</button><button class="btn primary" data-close>Done</button>`);
     }
@@ -255,7 +264,7 @@
     if (opts && opts.dx) { sync(); showDx(); } else { s.renderFooter(footer()); draw(); }
 
     s.el.addEventListener('click', async e => {
-      const t = e.target.closest('button'); if (!t) return;
+      const t = e.target.closest('button, [data-star]'); if (!t) return;
       if (t.dataset.star) { const r = t.getBoundingClientRect(), i = +t.dataset.star; d.rating = e.clientX - r.left < r.width / 2 ? i - 0.5 : i; haptic(6); paintScore(); SND().play('score', d.rating); }
       else if (t.dataset.bm) { const [n, v] = t.dataset.bm.split('|'); d.bagMatch[n] = d.bagMatch[n] === v ? null : v; set($('#r-bm', s.el), bmRows()); }
       else if (t.dataset.tn) { const n = t.dataset.tn; d.tasted = d.tasted.includes(n) ? d.tasted.filter(x => x !== n) : [...d.tasted, n]; pickerSel(); pickerRes(); }
@@ -266,8 +275,8 @@
       else if (t.dataset.is) { const id = t.dataset.is; d.issues = d.issues.includes(id) ? d.issues.filter(x => x !== id) : [...d.issues, id]; t.setAttribute('aria-pressed', d.issues.includes(id)); }
       else if (t.dataset.a === 'save') {
         if (!d.rating) { toast('Give the cup a score first.'); return; }
-        sync(); await A().saveBrew(d); if (dr) dr.done(); await A().afterRate(d); SND().play('cup'); isNew = false; showDx();
-      } else if (t.dataset.a === 'edit') { s.renderFooter(footer()); draw(); dr = draftFor(d); }
+        sync(); try { await A().saveBrew(d); } catch (err) { toast('Could not save. Storage may be full.'); return; } if (dr) dr.done(); await A().afterRate(d); SND().play('cup'); isNew = false; showDx();
+      } else if (t.dataset.a === 'edit') { setTitle('Edit cup'); s.renderFooter(footer()); draw(); dr = draftFor(d); }
       else if (t.dataset.a === 'del') { await A().deleteBrewUndo(d.id); s.close(); }
     });
     s.el.addEventListener('keydown', e => {
@@ -335,7 +344,7 @@
     const setTotal = v => { d.timing.totalS = v; if (fp) d.timing.steepS = v; $$('#q-chips [data-tt]', s.el).forEach(b => b.setAttribute('aria-pressed', String(+b.dataset.tt === v))); };
     const done = fn => { handled = true; s.close(); setTimeout(fn, 240); };
     s.el.addEventListener('click', async e => {
-      const t = e.target.closest('button'); if (!t) return;
+      const t = e.target.closest('button, [data-star]'); if (!t) return;
       if (t.dataset.star) { const r = t.getBoundingClientRect(), i = +t.dataset.star; d.rating = e.clientX - r.left < r.width / 2 ? i - 0.5 : i; haptic(6); paintScore(); SND().play('score', d.rating); }
       else if (t.dataset.bm) { const [n, v] = t.dataset.bm.split('|'); d.bagMatch[n] = d.bagMatch[n] === v ? null : v; set($('#q-bm', s.el), bmRows()); }
       else if (t.dataset.is) { const id = t.dataset.is; d.issues = d.issues.includes(id) ? d.issues.filter(x => x !== id) : [...d.issues, id]; t.setAttribute('aria-pressed', d.issues.includes(id)); if (t.dataset.hint) set($('#q-is', s.el), issueChips()); paintHint(); }
@@ -343,7 +352,7 @@
       else if (t.dataset.tt) { const v = +t.dataset.tt; setTotal(v); $('#q-total', s.el).value = C().fmtTime(v); haptic(6); paintHint(); }
       else if (t.dataset.a === 'save') {
         if (!d.rating) { toast('Give the cup a score first.'); return; }
-        tidy(); d.pending = false; await A().saveBrew(d); draft.done(); await A().afterRate(d); SND().play('cup'); done(() => openRate(d, false, { dx: true }));
+        tidy(); d.pending = false; try { await A().saveBrew(d); } catch (err) { d.pending = true; toast('Could not save. Storage may be full.'); return; } draft.done(); await A().afterRate(d); SND().play('cup'); done(() => openRate(d, false, { dx: true }));
       } else if (t.dataset.a === 'idk') {
         tidy(); d.pending = false; d.rating = null; await A().saveBrew(d); draft.done(); done(() => toast('Logged without a rating.'));
       } else if (t.dataset.a === 'more') { tidy(); done(() => openRate(d, true)); }
@@ -368,6 +377,7 @@
     const S = A().state, isNew = !bean, kb = KB();
     const d = bean ? clone(bean) : { id: B.db.uid(), createdAt: Date.now(), status: 'active', photoIds: [], varieties: [], bagNotes: [], favourite: false, roastLevel: '', shopGrind: null, openedDate: B.ui.dateStr() };
     let pending = [], removed = [];
+    const before = bean ? clone(bean) : null;
     const kind = () => (d.shopGrind ? d.shopGrind.kind : 'none');
     const grinders = S.settings.grinders;
     const chipField = (key, label, list, ph) => html`<div class="field"><span>${label}</span><div class="chips" style="margin-bottom:8px" id="ch-${key}">${(d[key] || []).map(v => html`<button type="button" class="chip on" data-rm="${key}|${v}" aria-label="Remove ${v}">${v} ×</button>`)}</div><input type="text" list="dl-${key}" data-chip="${key}" placeholder="${ph}" autocomplete="off"><datalist id="dl-${key}">${list.map(v => html`<option value="${v}">`)}</datalist></div>`;
@@ -418,9 +428,9 @@
       <div class="field"><span>Photos</span><div class="thumbs" id="thumbs"></div>
         <div class="row wrap" style="margin-top:10px"><button type="button" class="btn sm" data-a="cam">${icon('camera')} Take photo</button><button type="button" class="btn sm" data-a="gal">${icon('image')} From gallery</button></div>
         <input type="file" id="f-cam" accept="image/*" capture="environment" hidden><input type="file" id="f-gal" accept="image/*" multiple hidden></div>
-      <div class="field"><span>Roaster</span><input type="text" list="dl-roasters" data-f="roaster" value="${d.roaster || ''}" autocomplete="off"><datalist id="dl-roasters">${S.settings.roasters.map(r => html`<option value="${r.name}">`)}</datalist>
+      <div class="field"><span id="rl">Roaster</span><input type="text" aria-labelledby="rl" maxlength="80" list="dl-roasters" data-f="roaster" value="${d.roaster || ''}" autocomplete="off"><datalist id="dl-roasters">${S.settings.roasters.map(r => html`<option value="${r.name}">`)}</datalist>
         <div class="chips scroll" style="margin-top:8px" aria-label="Your roasters">${S.settings.roasters.map(r => html`<button type="button" class="chip" data-roaster="${r.name}" title="${r.city}">${r.name}</button>`)}</div></div>
-      <label class="field"><span>Coffee name</span><input type="text" data-f="name" value="${d.name || ''}" placeholder="Ethiopia Guji (washed)"></label>
+      <label class="field"><span>Coffee name</span><input type="text" maxlength="120" data-f="name" value="${d.name || ''}" placeholder="Ethiopia Guji (washed)"></label>
       <div class="field"><span>Origin</span><div class="seg ok" role="group" aria-label="Single origin or blend">${[['single', 'Single origin'], ['blend', 'Blend']].map(([k, l]) => html`<button type="button" data-ok="${k}" aria-pressed="${String(mode === k)}">${l}</button>`)}</div></div>
       <div id="origin-block">${originBlock()}</div>
       <div class="grid2"><label class="field"><span>Roast level</span><select data-f="roastLevel"><option value="">Not sure</option>${Object.entries(kb.roastLevels).map(([k, v]) => html`<option value="${k}" ${k === d.roastLevel ? raw('selected') : ''}>${v.label}</option>`)}</select></label>
@@ -431,6 +441,15 @@
       <div class="field"><span>How the café ground it</span><div class="seg" role="group" aria-label="Grind record">${[['none', 'Whole'], ['numeric', 'Setting'], ['descriptor', 'Describe'], ['shop', 'Ground for']].map(([k, l]) => html`<button type="button" data-sgk="${k}" aria-pressed="${String(kind() === k)}">${l}</button>`)}</div><div id="sg" style="margin-top:12px">${sgBody()}</div></div>
       <label class="field"><span>Next bag note</span><textarea data-f="nextBagNote" rows="2" placeholder="Next bag: ask the café for a V60 grind">${d.nextBagNote || ''}</textarea></label>
       <label class="field"><span>Notes</span><textarea data-f="notes">${d.notes || ''}</textarea></label>`;
+    /* another tab may have saved this bag since the form opened: apply only what was changed here on top of what is stored now */
+    async function mergeBag() {
+      const cur = before && await B.db.get('beans', d.id);
+      if (!cur) return Object.assign({}, d, { photoIds: d.photoIds.slice() });
+      const norm = v => JSON.stringify(v === '' || v === undefined ? null : v), out = Object.assign({}, cur);
+      new Set([...Object.keys(d), ...Object.keys(before)]).forEach(k => { if (k !== 'photoIds' && norm(d[k]) !== norm(before[k])) { if (d[k] === undefined) delete out[k]; else out[k] = d[k]; } });
+      out.photoIds = (cur.photoIds || []).slice();
+      return out;
+    }
     function thumbs() {
       const e = $('#thumbs', s.el);
       set(e, html`${d.photoIds.filter(id => !removed.includes(id)).map(id => html`<div class="thumb pat p0" data-photo="${id}" data-kind="thumb"><button type="button" data-rmp="${id}" aria-label="Remove photo">×</button></div>`)}${pending.map((p, i) => html`<div class="thumb pat p0 has-photo" style="--m:url(${p.url})"><button type="button" data-rmn="${i}" aria-label="Remove photo">×</button></div>`)}`);
@@ -462,6 +481,8 @@
         $$('[data-sgk]', s.el).forEach(b => b.setAttribute('aria-pressed', b === t)); set($('#sg', s.el), sgBody());
       } else if (t.dataset.a === 'save') {
         if (!(d.name || '').trim()) { toast('Give the coffee a name first.'); return; }
+        if (d.roastDate && d.roastDate > B.ui.dateStr()) { toast('The roast date is in the future. Check it.'); return; }
+        if (num(d.weightG) < 0 || num(d.price) < 0) { toast('Weight and price cannot be below zero.'); return; }
         if (mode === 'blend') {
           const cs = d.components.map(c => ({ country: (c.country || '').trim(), region: (c.region || '').trim(), producer: (c.producer || '').trim(), station: (c.station || '').trim(), process: c.process || '', varieties: (c.varieties || []).slice(), share: num(c.share) > 0 ? num(c.share) : null }));
           if (cs.length < 2 || cs.some(c => !c.country)) { toast('A blend needs a country for each component.'); return; }
@@ -476,7 +497,9 @@
         if (d.shopGrind && d.shopGrind.kind === 'numeric') d.shopGrind.value = num(d.shopGrind.value);
         d.updatedAt = Date.now(); d.roaster = (d.roaster || '').trim();
         d.nextBagNote = (d.nextBagNote || '').trim(); if (!d.nextBagNote) { delete d.nextBagNote; delete d.nextBagAuto; } else if (bean && d.nextBagNote !== (bean.nextBagNote || '')) delete d.nextBagAuto;
-        await A().saveBean(d, pending.map(p => p.rec), removed);
+        delete d.sample; /* a bag you have edited is yours: it syncs and outlives Remove sample data */
+        try { await A().saveBean(await mergeBag(), pending.map(p => p.rec), removed); }
+        catch (err) { toast('Could not save. Storage may be full. Free some space or remove the photo.'); return; }
         pending.forEach(p => URL.revokeObjectURL(p.url)); pending = [];
         toast('Saved.'); s.close();
       }

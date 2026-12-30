@@ -152,7 +152,7 @@ Use it for the quiet moments only:
 - **Add by removing.** A new element on a main screen takes the place of another or goes in a fold.
 
 ### Insights charts
-- Order: score ring and next change; taste map with What you like and What to look for; where your favourites sit; four range tracks; numbered drill-in rows.
+- Order: score ring and next change; taste map and What you like (open); then numbered drill-in rows, which include What to look for, the favourites map and the range tracks. Chart text renders at 11 px or more.
 - Every chart has one plain takeaway line and its cup count, and reads as a sentence when there is too little data. No radar charts, no vanity counts.
 - Hand-rolled SVG, no libraries (`js/viz.js`). Flavour families are patterns with a text label. The taste map uses Bloom's own flavour taxonomy from `kb.js`; do not copy the SCA/WCR wheel (CC BY-NC-ND).
 - Red marks only the current cup.

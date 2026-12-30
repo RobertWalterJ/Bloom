@@ -289,7 +289,7 @@
   const infoLine = o => { const grind = o.grindText && (o.homeGrind || !o.bnote), text = grind ? o.grindText : o.bnote; return text ? html`<button class="ctxl" data-act="about-sheet"><span class="adjt"><span class="lbl">${grind ? 'GRIND' : 'BLOOM'}</span><span class="ctxt">${text}</span></span>${icon('down')}</button>` : ''; };
   const ctxLine = o => (o.adapt ? adjLine(o.adapt, o.adaptOn, o.beanName) : o.start ? startLine(o.start, o.startOn) : o.palate ? palLine(o.palate) : infoLine(o));
   const rcard = (o, ro) => html`<div class="rhdr">${ro ? html`<span class="mchip static">${methodText(o.method, o.brewer)}</span>` : html`<button class="mchip" data-act="method-sheet" aria-label="Method and brewer: ${methodText(o.method, o.brewer)}. Change">${methodText(o.method, o.brewer)}${icon('down')}</button>`}
-      ${wakeOk() && !ro ? html`<button class="wk" id="b-wl" data-act="keep-on" aria-pressed="${pr(keepOn)}" aria-label="Keep screen on">${icon('wake')}</button>` : ''}</div>
+      ${wakeOk() && !ro ? html`<button class="wk" id="b-wl" data-act="keep-on" aria-pressed="${pr(keepOn)}" aria-label="Stay on: keep the screen on">${icon('wake')}<span class="lbl">Stay on</span></button>` : ''}</div>
     ${ro ? '' : ctxLine(o)}
     <div class="rtop"><div class="dosew"><span class="lbl">DOSE</span><div class="dose"><span class="doto" id="b-dose" aria-label="${o.doseG.toFixed(1)} grams of coffee">${o.doseG.toFixed(1)}</span><span class="unit lbl">G</span></div></div>
       <div class="rmeta data"><span id="b-water">WATER ${o.waterG} G</span>${ro ? html`<span>1:${(+o.ratio).toFixed(1)}</span>` : html`<button class="rchip" id="b-ratio" data-act="ratio-sheet" aria-label="1:${(+o.ratio).toFixed(1)}, ratio. Change strength">1:${(+o.ratio).toFixed(1)}${icon('down')}</button>`}<span>${o.tempC} °C</span></div></div>
@@ -320,16 +320,36 @@
   }
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'visible') {
-      syncLock();
+      syncLock(); armClock();
       expirePending().then(() => { if (current.name === '' && pendings().length) A.rerender(); maybePrompt(); });
-    } else dropLock();
+    } else { dropLock(); clearInterval(tickT); }
   });
+  /* the live line while it brews: time since Brewing now and the step the schedule says you are on. Ticks once a second, only while it can be seen. */
+  const BREW_MAX = 30 * 60, POUR_S = 30;
+  let tickT = null;
+  function paintClock() {
+    const el = $('#b-el'), step = $('#b-step'); const b = step && state.brews.find(x => x.id === step.dataset.v); if (!el || !b) return false;
+    const [lo, hi] = C().targetTotal(b.method), aim = 'aim ' + C().fmtTime(lo) + ' to ' + C().fmtTime(hi), done = b.timing && (b.timing.totalS || b.timing.steepS);
+    if (done) { el.textContent = C().fmtTime(done); step.textContent = 'Timed. Ready to rate.'; return false; }
+    const s = Math.max(0, Math.floor((Date.now() - b.at) / 1000)), rows = C().schedule(b.method, +b.doseG, +b.waterG, b.pourPlan).rows;
+    el.textContent = s >= BREW_MAX ? C().fmtTime(BREW_MAX) + '+' : C().fmtTime(s);
+    let i = 0; rows.forEach((r, k) => { if (r.atS <= s) i = k; });
+    const r = rows[i], nx = rows[i + 1], what = r.label + (r.toG != null ? ' to ' + r.toG + ' g' : '');
+    const line = nx ? what + ' · next at ' + C().fmtTime(nx.atS) : s < r.atS + POUR_S ? what : (b.method === 'pourover' ? 'Draining' : r.label) + ' · ' + aim;
+    if (step.textContent !== line) step.textContent = line;
+    return s < BREW_MAX;
+  }
+  function armClock() {
+    clearInterval(tickT);
+    if (current.name !== '' || document.visibilityState !== 'visible' || !paintClock()) return;
+    tickT = setInterval(() => { if (!paintClock()) clearInterval(tickT); }, 1000);
+  }
   function brewingView(b) {
     const bean = beanOf(b.beanId) || { name: b.beanName || 'House recipe' };
     const o = { method: b.method, brewer: b.brewer, doseG: +b.doseG, waterG: +b.waterG, ratio: b.ratio || b.waterG / b.doseG, tempC: b.tempC, schedule: C().schedule(b.method, +b.doseG, +b.waterG, b.pourPlan) };
     return html`<section class="hero-dots bw tight">
         <div class="brewing inv" id="b-brewing"><div class="lbl bl1"><span class="live">BREWING</span><span aria-hidden="true">·</span><span class="bn">${bean.name.replace(/\s*\(.*\)\s*$/, '').toUpperCase()}</span><span aria-hidden="true">·</span><span class="bs">STARTED ${hm(b.at)}</span></div>
-          ${wakeOk() ? html`<p class="small awake">The screen stays on while it drains.</p>` : ''}
+          <div class="bclock"><span class="doto" id="b-el" role="timer" aria-live="off" aria-label="Time since Brewing now">0:00</span><p class="bstep" id="b-step" data-v="${b.id}"></p></div>
           <div class="grid2"><button class="btn primary" data-act="rate-now" data-v="${b.id}">Rate it now</button><button class="btn" data-act="pend-discard" data-v="${b.id}">Discard</button></div></div>
         <div class="rcard" id="b-card">${rcard(o, true)}</div>
       </section>`;
@@ -377,9 +397,11 @@
     let best = null; active().forEach(b => { const pal = palNow(b), f = pal.ready && pal.fit(b); if (f && f.score >= 0.2 && f.why && (!best || f.score > best.f.score)) best = { bean: b, f }; });
     return best;
   }
+  /* the same five dots as the Shelf tiles, with the day and one word */
+  const freshCue = d => { const word = d < 7 ? 'FRESH' : d <= 30 ? 'PEAK' : 'OLDER'; return html`<span class="lbl">DAY ${d} · ${word}</span>${U.fiveDots(U.freshLevel(d), d + ' days off roast, ' + word.toLowerCase())}`; };
   function openPicker() {
     const cur = currentBean(), suit = suitsBag();
-    const row = b => { const su = suit && suit.bean.id === b.id; return html`<button class="pickrow${su ? ' suits' : ''}" data-pick="${b.id}" aria-pressed="${pr(cur && cur.id === b.id)}">${sq(b)}<span class="ct"><b>${b.name}</b><span class="lbl">${[b.roaster || 'No roaster', C().isBlend(b) ? 'BLEND' : ''].filter(Boolean).join(' · ')}</span>${su ? html`<span class="suitl"><span class="endtag" data-info="1" role="button" tabindex="0" aria-label="Suits your taste. Why">SUITS YOUR TASTE<i aria-hidden="true">?</i></span></span><span class="small suitw" data-why-suit hidden>${suit.f.why} A tag only: your list stays as it is.</span>` : ''}</span><span class="cm">${days(b) != null ? html`${U.freshMeter(days(b))}<span class="lbl">DAY ${days(b)}</span>` : ''}</span></button>`; };
+    const row = b => { const su = suit && suit.bean.id === b.id; return html`<button class="pickrow${su ? ' suits' : ''}" data-pick="${b.id}" aria-pressed="${pr(cur && cur.id === b.id)}">${sq(b)}<span class="ct"><b>${b.name}</b><span class="lbl">${[b.roaster || 'No roaster', C().isBlend(b) ? 'BLEND' : ''].filter(Boolean).join(' · ')}</span>${su ? html`<span class="suitl"><span class="endtag" data-info="1" role="button" tabindex="0" aria-label="Suits your taste. Why">SUITS YOUR TASTE<i aria-hidden="true">?</i></span></span><span class="small suitw" data-why-suit hidden>${suit.f.why} A tag only: your list stays as it is.</span>` : ''}</span><span class="cm">${days(b) != null ? freshCue(days(b)) : ''}</span></button>`; };
     const s = sheet({ title: 'Choose a bag', body: html`${active().length ? '' : html`<div class="pickempty">${U.mug(true)}<p>No bags yet. Add the one you’re drinking, or brew the house recipe.</p></div>`}<div class="picklist">${byRecent(active()).map(row)}<button class="pickrow" data-pick="none" aria-pressed="${pr(!cur)}"><span class="sq house" aria-hidden="true"></span><span class="ct"><b>No bag: house recipe</b><span class="lbl">Just the calculator</span></span></button></div><div class="stack pickadd"><button class="btn block" data-pick="add">${icon('plus')} Add a bag</button></div>`, cls: 'short' });
     const toggleWhy = r => { const w = $('[data-why-suit]', r); if (w) w.hidden = !w.hidden; };
     s.el.addEventListener('click', e => {
@@ -872,7 +894,7 @@
     if (name === 'learn' && !parts[1] && B.globe) B.globe.mount(main, scope);
     if (keepScroll) window.scrollTo(0, y); else if (name !== current.name || parts.join('/') !== current.path) window.scrollTo(0, 0);
     current = { name, path: parts.join('/') };
-    syncLock(); armDue();
+    syncLock(); armDue(); armClock(); U.placeToasts();
   }
   /* something in the notebook could not be shown: say what, and keep the way out (export, Settings) open */
   function problemView(e) {

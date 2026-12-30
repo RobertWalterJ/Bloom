@@ -25,7 +25,7 @@ module.exports = async L => {
   await check('quick sheet: a group stays as you left it, and an answer keeps it open', async () => {
     const { page } = await app({ seed: { beans: [bag()], brews: cups() } }); await quick(page);
     await page.click('.sheet [data-qg=notes] > summary'); await page.click('.sheet [data-qg=off] > summary'); await page.click('.sheet [data-is=sour]'); await page.click('.sheet [data-qg=off] > summary'); await settle(page, 100);
-    has(await text(page, '.sheet [data-qg=off] > summary'), '1 MARKED'); await page.click('.sheet header [data-close]'); await settle(page, 500);
+    has(await text(page, '.sheet [data-qg=off] > summary'), 'Sour'); await page.click('.sheet header [data-close]'); await settle(page, 500);
     await page.click('#b-banner [data-act=rate-now]'); await settle(page, 500);
     eq(await page.locator('.sheet [data-qg]').evaluateAll(e => e.filter(x => x.open).map(x => x.dataset.qg)), ['notes', 'off']);
   });
@@ -52,9 +52,9 @@ module.exports = async L => {
   await check('favourites map: one dot per rated bag with 3 or more bags, a sentence otherwise', async () => {
     const beans = ['light', 'medium', 'dark', 'light'].map((r, i) => bean({ id: 'm' + i, name: 'Map ' + i, roastLevel: r }));
     const rows = beans.map((b, i) => brew(b.id, { id: 'mb' + i, rating: [4.5, 3, 2.5, 4][i], ratio: 15 + i, ago: i + 1 }));
-    const page = await insights(beans, rows); eq(await count(page, '.fmap .fd'), 4); eq(await count(page, '.fmap .zone'), 1); has(await text(page, '#sec-where'), 'light roasts');
+    const page = await insights(beans, rows); await L.unfold(page); eq(await count(page, '.fmap .fd'), 4); eq(await count(page, '.fmap .zone'), 1); has(await text(page, '#sec-where'), 'light roasts');
     await page.locator('.fmap .fd >> nth=0').dispatchEvent('click'); await settle(page); assert((await page.evaluate(() => location.hash)).startsWith('#/bean/m'), 'a dot opens its bag');
-    const few = await insights(beans.slice(0, 2), rows.slice(0, 2).concat([brew('m0', { id: 'mx', rating: 4 })])); eq(await count(few, '.fmap'), 0); has(await text(few, '#sec-where'), '1 more rated bag');
+    const few = await insights(beans.slice(0, 2), rows.slice(0, 2).concat([brew('m0', { id: 'mx', rating: 4 })])); await L.unfold(few); eq(await count(few, '.fmap'), 0); has(await text(few, '#sec-where'), '1 more rated bag');
   });
   await check('dial-in story: marks each change, on the bag page and compact in THIS BAG', async () => {
     const page = await insights([bag()], tasted()); await L.unfold(page);

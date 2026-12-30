@@ -152,7 +152,14 @@
       again() { off = false; }
     };
   }
-  const watch = (el, draft) => ['click', 'input', 'change', 'keydown', 'detent'].forEach(k => el.addEventListener(k, () => draft.keep()));
+  /* Call AFTER the sheet's own handlers are attached: listeners run in order, so the draft is written with the value just set. It is also written when the page
+     is hidden or unloaded. Returns a function that writes once more and lets go of the page listeners (for the sheet's onClose). */
+  function watch(el, draft) {
+    ['click', 'input', 'change', 'keydown', 'detent'].forEach(k => el.addEventListener(k, () => draft.keep()));
+    const flush = () => draft.keep();
+    window.addEventListener('pagehide', flush); document.addEventListener('visibilitychange', flush);
+    return () => { flush(); window.removeEventListener('pagehide', flush); document.removeEventListener('visibilitychange', flush); };
+  }
 
   /* ---------- just about right: three one-tap rows, optional. Stored as jar: { strength, acidity, bitterness } with -1 too little, 0 just right, 1 too much ---------- */
   const JAR = [['strength', 'Strength', 'Too weak', 'Too strong'], ['acidity', 'Acidity', 'Too flat', 'Too sharp'], ['bitterness', 'Bitterness', 'Too little', 'Too bitter']];
@@ -267,8 +274,9 @@
     const footer = () => html`${isNew ? '' : html`<button class="btn danger" data-a="del" data-quiet>${icon('trash')} Delete</button>`}<button class="btn primary" data-a="save" data-quiet>Save and diagnose</button>`;
 
     /* closing keeps a pending cup pending (and stops the follow-up opening by itself again) */
-    const s = sheet({ title: isNew ? 'Rate this cup' : 'Edit cup', full: true, body: html``, footer: html``, onClose: () => { A().dismissPending(d.id); A().refresh(); } });
-    let dr = draft; watch(s.el, { keep: () => { if (dr) dr.keep(); } }); if (dr && dr.restored) toast('Your unsaved notes are back.');
+    let dr = draft, unwatch = null;
+    const s = sheet({ title: isNew ? 'Rate this cup' : 'Edit cup', full: true, body: html``, footer: html``, onClose: () => { if (unwatch) unwatch(); A().dismissPending(d.id); A().refresh(); } });
+    if (dr && dr.restored) toast('Your unsaved notes are back.');
     const draw = () => { s.render(form()); pickerSel(); pickerRes(); const j = $('#r-jar', s.el); if (j) j.addEventListener('toggle', () => B.db.ls.set('jaropen', j.open)); };
     if (opts && opts.dx) { sync(); showDx(); } else { s.renderFooter(footer()); draw(); }
 
@@ -288,7 +296,7 @@
         if (!d.rating) { toast('Give the cup a score first.'); return; }
         sync(); try { await A().saveBrew(d); } catch (err) { toast('Could not save. Storage may be full.'); return; } if (dr) dr.done(); await A().afterRate(d); SND().play('cup'); isNew = false; showDx();
       } else if (t.dataset.a === 'edit') { setTitle('Edit cup'); s.renderFooter(footer()); draw(); dr = draftFor(d); }
-      else if (t.dataset.a === 'del') { await A().deleteBrewUndo(d.id); s.close(); }
+      else if (t.dataset.a === 'del') { if (dr) { dr.done(); dr = null; } await A().deleteBrewUndo(d.id); s.close(); }
     });
     s.el.addEventListener('keydown', e => {
       const st = e.target.closest('.cups'); if (!st || !/Arrow/.test(e.key)) return; e.preventDefault();
@@ -312,6 +320,7 @@
         d.timing.laps = l.sort((x, y) => x.atS - y.atS);
       } else if (t.dataset.f === 'timing.bloomS') { bloomChips(); }
     });
+    unwatch = watch(s.el, { keep: () => { if (dr) dr.keep(); } });
   }
 
   /* ---------- quick follow-up: the few questions after a brew, on one screen ---------- */
@@ -330,15 +339,27 @@
     const qopen = B.db.ls.get('qopen', {}) || {};
     const bloomN = () => d.issues.filter(x => BLOOM_FX.includes(x)).length, issueN = () => d.issues.filter(x => !(d.method === 'pourover' && BLOOM_FX.includes(x))).length;
     const counts = { bloom: bloomN, notes: () => Object.values(d.bagMatch).filter(Boolean).length, off: issueN, jar: () => Object.keys(d.jar || {}).length, line: () => (d.comment.trim() ? 1 : 0) };
-    const group = (k, label, body, attr) => { const n = counts[k](), open = n > 0 || !!(k === 'jar' ? B.db.ls.get('jaropen', false) : qopen[k]);
-      return html`<details class="disc qg" data-qg="${k}" ${open ? raw('open') : ''}><summary ${attr || ''}><span class="lbl">${label}</span><span class="lbl qn" data-qn="${k}">${n ? n + ' MARKED' : ''}</span>${icon('down')}</summary>${body}</details>`; };
-    const paintCounts = () => $$('[data-qn]', s.el).forEach(e => { const n = counts[e.dataset.qn](); e.textContent = n ? n + ' MARKED' : ''; });
+    /* one line on each closed row: what was answered, else what is inside */
+    const names = ids => ids.map(id => (KB().issues.find(x => x.id === id) || { label: id }).label).join(', ');
+    const said = {
+      bloom: () => (bloomN() ? names(d.issues.filter(x => BLOOM_FX.includes(x))) : 'gas, barely rose, dry'),
+      notes: () => { const v = Object.values(d.bagMatch).filter(Boolean); return v.length ? v.filter(x => x === 'found').length + ' of ' + notes.length + ' found' : notes.join(', '); },
+      off: () => (issueN() ? names(d.issues.filter(x => !(d.method === 'pourover' && BLOOM_FX.includes(x)))) : 'sour, bitter, weak, strong'),
+      jar: () => { const v = JAR.filter(([k]) => (d.jar || {})[k] != null).map(([k, label, lo, hi]) => (d.jar[k] === 0 ? label + ' right' : d.jar[k] > 0 ? hi : lo)); return v.length ? v.join(', ') : 'strength, acidity, bitterness'; },
+      line: () => d.comment.trim() || 'a note to yourself'
+    };
+    const group = (k, label, body, attr) => { const open = counts[k]() > 0 || !!(k === 'jar' ? B.db.ls.get('jaropen', false) : qopen[k]);
+      return html`<details class="disc qg" data-qg="${k}" ${open ? raw('open') : ''}><summary ${attr || ''}><span class="lbl">${label}</span><span class="qn" data-qn="${k}">${said[k]()}</span>${icon('down')}</summary>${body}</details>`; };
+    const paintCounts = () => $$('[data-qn]', s.el).forEach(e => { e.textContent = said[e.dataset.qn](); });
+    /* half scores: say how the first three times, until one has been used */
+    const halfSeen = +B.db.ls.get('halfhint', 0) || 0, hint = halfSeen < 3;
+    if (hint) B.db.ls.set('halfhint', halfSeen + 1);
     const totalNow = () => (fp ? d.timing.steepS || d.timing.totalS : d.timing.totalS) || 0;
     const bmRows = () => html`${notes.map(n => html`<div class="bmrow"><span class="bmn"><i class="${U.pat(U.notePat(n))}"></i>${n}</span><div class="tri" role="group" aria-label="${n}">${['found', 'faint', 'missed'].map(v => html`<button type="button" class="${v}" data-bm="${n}|${v}" aria-pressed="${String(d.bagMatch[n] === v)}">${v[0].toUpperCase() + v.slice(1)}</button>`)}</div></div>`)}`;
     const issueChips = () => { const all = KB().issues, top = QUICK_ISSUES.map(id => all.find(x => x.id === id)).filter(Boolean), rest = all.filter(x => !QUICK_ISSUES.includes(x.id) && !(d.method === 'pourover' && BLOOM_FX.includes(x.id)));
       return html`${(more ? top.concat(rest) : top).map(x => html`<button type="button" class="chip bad" data-is="${x.id}" aria-pressed="${String(d.issues.includes(x.id))}">${x.label}</button>`)}<button type="button" class="chip" data-more="1" aria-expanded="${String(more)}">${more ? 'Fewer' : 'More'}</button>`; };
-    const form = () => html`<p class="lbl rhead qbag">${bean.name}</p><p class="lbl rhead">BREWED ${hmq(d.at)} · ${mLabel(d.method).toUpperCase()} · ${d.doseG} G → ${d.waterG} G</p>
-      <section class="qsec"><div class="lbl">HOW MUCH YOU LIKED IT</div>${scoreHtml(d.rating)}</section>
+    const form = () => html`<p class="lbl rhead qbag">${bean.name}</p><p class="lbl rhead">${hmq(d.at)} · ${mLabel(d.method).toUpperCase()} · ${d.doseG} G → ${d.waterG} G</p>
+      <section class="qsec${hint ? ' hinting' : ''}"><div class="lbl qlab"><span>HOW MUCH YOU LIKED IT</span>${hint ? html`<span class="halfhint">left half = ½</span>` : ''}</div>${scoreHtml(d.rating)}</section>
       <section class="qsec"><div class="lbl">TOTAL TIME FROM YOUR SCALE</div>
         <div class="trow"><label class="tlab" for="q-total">${fp ? 'Steep finished' : d.method === 'aeropress' ? 'Press done' : 'Drawdown finished'}</label><input id="q-total" class="tinput" type="text" inputmode="numeric" autocomplete="off" placeholder="0:00" aria-label="Total time in minutes and seconds" value="${totalNow() ? C().fmtTime(totalNow()) : ''}"></div>
         <div class="chips" id="q-chips" role="group" aria-label="Quick total times">${totalChips(d.method).map(v => html`<button type="button" class="chip" data-tt="${v}" aria-pressed="${String(totalNow() === v)}">${C().fmtTime(v)}</button>`)}</div>
@@ -351,8 +372,8 @@
       ${group('line', 'ONE LINE', html`<label class="field"><span>One line</span><input type="text" id="q-note" maxlength="140" autocomplete="off" placeholder="Anything worth remembering" value="${d.comment}"></label>`)}
       </div>`;
     const foot = html`<button class="btn primary block" data-a="save" data-quiet>Save</button><div class="qrow"><button class="tbtn" data-a="more">More detail</button><button class="tbtn" data-a="idk">I don’t remember</button><button class="tbtn danger" data-a="discard" data-quiet>Discard</button></div>`;
-    const s = sheet({ title: 'How was it?', cls: 'quick', body: form(), footer: foot, onClose: () => { if (!handled) A().dismissPending(brew.id); A().refresh(); } });
-    watch(s.el, draft);
+    let unwatch = null;
+    const s = sheet({ title: 'How was it?', cls: 'quick', body: form(), footer: foot, onClose: () => { if (unwatch) unwatch(); if (!handled) A().dismissPending(brew.id); A().refresh(); } });
     /* toggle does not bubble: listen on each group, and remember what was left open (the exact rows share the full sheet's setting) */
     $$('[data-qg]', s.el).forEach(g => { let was = g.open; g.addEventListener('toggle', () => {
       if (g.open === was) return; was = g.open; const k = g.dataset.qg;
@@ -372,7 +393,7 @@
     const done = fn => { handled = true; s.close(); setTimeout(fn, 240); };
     s.el.addEventListener('click', async e => {
       const t = e.target.closest('button, [data-star]'); if (!t) return;
-      if (t.dataset.star) { const r = t.getBoundingClientRect(), i = +t.dataset.star; d.rating = e.clientX - r.left < r.width / 2 ? i - 0.5 : i; haptic(6); paintScore(); SND().play('score', d.rating); }
+      if (t.dataset.star) { const r = t.getBoundingClientRect(), i = +t.dataset.star; d.rating = e.clientX - r.left < r.width / 2 ? i - 0.5 : i; if (d.rating % 1) B.db.ls.set('halfhint', 3); haptic(6); paintScore(); SND().play('score', d.rating); }
       else if (t.dataset.bm) { const [n, v] = t.dataset.bm.split('|'); d.bagMatch[n] = d.bagMatch[n] === v ? null : v; set($('#q-bm', s.el), bmRows()); }
       else if (t.dataset.is) { const id = t.dataset.is; d.issues = d.issues.includes(id) ? d.issues.filter(x => x !== id) : [...d.issues, id]; t.setAttribute('aria-pressed', d.issues.includes(id)); if (t.dataset.hint) set($('#q-is', s.el), issueChips()); paintHint(); }
       else if (t.dataset.more) { more = !more; set($('#q-is', s.el), issueChips()); }
@@ -397,6 +418,7 @@
       else if (t.id === 'q-note') { d.comment = t.value; paintCounts(); }
     });
     paintHint();
+    unwatch = watch(s.el, draft);
     return s;
   }
 

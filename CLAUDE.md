@@ -16,7 +16,7 @@ This app shares `https://robertwalterj.github.io/` with all of Robert's other ap
 
 ## Design
 
-`DESIGN.md` is binding (tokens, type, components, copy voice, the section 7 duotone amendment and the mug illustration in section 8). Read it before touching any UI. In short: two tones (cream and ink, inverted in dark) plus one signal red used rarely; flavour families and bag identities are 1-bit patterns (`.pat .pN` in `ui.js`), always with a text label; bag photos are Atkinson-dithered masks stored in the photo record (`dither`, `ditherFull`) and shown in fixed print tones; radius is 4 px; Doto (never below 32 px, always `ROND` 100), Space Grotesk and Space Mono are self-hosted in `fonts/` and precached by `sw.js` (shell cache `bloom-shell-v19`, no Google Fonts).
+`DESIGN.md` is binding (tokens, type, components, copy voice, the section 7 duotone amendment and the mug illustration in section 8). Read it before touching any UI. In short: two tones (cream and ink, inverted in dark) plus one signal red used rarely; flavour families and bag identities are 1-bit patterns (`.pat .pN` in `ui.js`), always with a text label; bag photos are Atkinson-dithered masks stored in the photo record (`dither`, `ditherFull`) and shown in fixed print tones; radius is 4 px; Doto (never below 32 px, always `ROND` 100), Space Grotesk and Space Mono are self-hosted in `fonts/` and precached by `sw.js` (shell cache `bloom-shell-v20`, no Google Fonts).
 
 ## Core loop (owner's priority)
 
@@ -114,6 +114,13 @@ Keep this primary; everything else is optionality that must not crowd the Brew s
 - Rules are in DESIGN.md section 9; read them before adding anything to a main screen.
 - Brew: one context line (`ctxLine` in `app.js`: `.adj` for dial-in, start and taste; `.ctxl` for bloom or grind, opening `About this brew`). `plan()` returns `grindText`.
 - Quick sheet: score and time, then closed `details.qg` groups (bloom, bag notes, anything off, exact, one line); open state in `bloom:qopen` (the exact rows share `bloom:jaropen`); a group with an answer opens itself.
-- Insights: score ring and next change, `.iblock`s (taste map, what you like, what to look for, favourites map, contributors), then `details.isec` rows (open state in `A.ui.insights.secs`; taste map zoom in `.zoom`). `js/viz.js` (`Bloom.viz`) draws the taste map, favourites map and dial-in story; the story is also on the bag page.
+- Insights: score ring and next change, `.iblock`s (taste map, what you like), then `details.isec` rows (what to look for, favourites map, contributors and the rest) (open state in `A.ui.insights.secs`; taste map zoom in `.zoom`). `js/viz.js` (`Bloom.viz`) draws the taste map, favourites map and dial-in story; the story is also on the bag page.
 - Bag page folds Your cups and More about this coffee. Bag form keeps essentials up front and the rest in `#f-more`; a bag added from Brew becomes the bag on Brew.
 - Tests open folds with `lib.unfold(page)`; the focus behaviour is in `tests/e2e/specs/focus.js`.
+
+## Second review fixes (v20)
+
+- Drafts: `rate.js` `watch()` is attached after a sheet's own handlers (listeners run in order) and also writes on `pagehide`, visibility change and close. Keep it last.
+- One decision: `calc.adapt` checks the findings it shows against the resolved recipe and explains any it holds against (`ad.holdNote`, `ad.explain(signal)`); Brew's sheet, the diagnosis and Insights all print that. Evidence pooled across bags says "across your bags".
+- Insights: every section reads the style-scoped set. Only the score, next change, taste map and What you like are open; the rest are rows. The taste map and note counts skip roast and staleness signals (`defectOf`); the map uses cups scored 3 or more. Tossed bags are left off the favourites map; its labels sit by their dot or have a leader line. SVG chart text renders at 11 px or more at 360 wide.
+- Brewing shows elapsed time and the schedule step (`paintClock` in `app.js`, one tick a second while visible). Toasts sit above the primary buttons (`ui.placeToasts`).

@@ -15,11 +15,12 @@
   /* ---------- taste map ---------- */
   const FAM_SHORT = { 'Nutty & cocoa': 'Nutty', 'Sour & fermented': 'Sour', 'Green & vegetal': 'Green' };
   /* each rated cup adds its score to every note on it (tasted, or a bag note marked found), so a note you taste in good cups takes more of the map */
-  function taste(cups) {
+  /* cups scored 3 or more, and never a roast or staleness signal: the map is about what you like to find */
+  function taste(cups, beanOf) {
     const fams = new Map(); let n = 0, total = 0;
     cups.forEach(b => {
-      if (b.rating == null) return;
-      const notes = [...I().tastedSet(b)]; if (!notes.length) return; n++;
+      if (b.rating == null || b.rating < 3) return;
+      const bean = beanOf && beanOf(b.beanId), notes = [...I().tastedSet(b)].filter(x => !I().defectOf(x, bean)); if (!notes.length) return; n++;
       const seen = new Set();
       notes.forEach(raw0 => {
         const label = I().noteLabel(raw0), k = label.toLowerCase(); if (seen.has(k)) return; seen.add(k);
@@ -39,10 +40,10 @@
     const big = b - a > Math.PI ? 1 : 0, p = at(r1, a), q = at(r1, b), s = at(r0, b), t = at(r0, a);
     return 'M' + p + 'A' + r1 + ' ' + r1 + ' 0 ' + big + ' 1 ' + q + 'L' + s + 'A' + r0 + ' ' + r0 + ' 0 ' + big + ' 0 ' + t + 'Z';
   }
-  const plate = (x, y, text) => { const w = text.length * 6.6 + 10; return `<g class="tp"><rect x="${f1(x - w / 2)}" y="${f1(y - 9)}" width="${f1(w)}" height="18" rx="2"/><text x="${x}" y="${f1(y + 4)}" text-anchor="middle">${esc(text)}</text></g>`; };
+  const plate = (x, y, text) => { const w = text.length * 8.4 + 10; return `<g class="tp"><rect x="${f1(x - w / 2)}" y="${f1(y - 9)}" width="${f1(w)}" height="18" rx="2"/><text x="${x}" y="${f1(y + 4)}" text-anchor="middle">${esc(text)}</text></g>`; };
   /* a label that reads along the radius, the right way up on both sides */
   function radial(a, r, text) {
-    const [x, y] = at(r, a), deg = a * 180 / Math.PI, rot = deg <= 180 ? deg - 90 : deg + 90, w = text.length * 6.2 + 6;
+    const [x, y] = at(r, a), deg = a * 180 / Math.PI, rot = deg <= 180 ? deg - 90 : deg + 90, w = text.length * 7 + 6;
     return `<g class="tn" transform="translate(${x} ${y}) rotate(${f1(rot)})"><rect x="${f1(-w / 2)}" y="-8" width="${f1(w)}" height="16" rx="2"/><text y="4" text-anchor="middle">${esc(text)}</text></g>`;
   }
   function sunburst(t, zoom) {
@@ -56,7 +57,7 @@
       f.notes.forEach(x => {
         const s = x.w / f.w * span;
         g += `<path class="na" data-note="${esc(x.note)}" d="${arc(94, 176, b, b + s)}"${act}><title>${esc(x.note)}, ${plural(x.n, 'cup')}</title></path>`;
-        if (s * 135 >= 15) labels += radial(b + s / 2, 135, short(x.note, 12));
+        if (s * 135 >= 17) labels += radial(b + s / 2, 135, short(x.note, 11));
         b += s;
       });
       if (!one && span >= 0.55) { const [x, y] = at(67, a + span / 2); labels += plate(x, y, FAM_SHORT[f.family] || f.family); }
@@ -68,8 +69,8 @@
     return raw(`<svg class="tmap" viewBox="0 0 360 360" role="img" aria-label="Your taste map${one ? ', ' + esc(one.family) : ''}. ${esc(desc)}."><defs>${defs}</defs>${g}<g class="tlabels">${labels}</g>${centre}</svg>`);
   }
   /* the block's body: takeaway, map, then the same thing as buttons (the keyboard and screen reader path, and the legend) */
-  function tasteMap(cups, zoom) {
-    const t = taste(cups), one = zoom && t.families.find(f => f.family === zoom);
+  function tasteMap(cups, zoom, beanOf) {
+    const t = taste(cups, beanOf), one = zoom && t.families.find(f => f.family === zoom);
     if (t.cups < MIN_CUPS) return html`<p class="takeaway">${MIN_CUPS - t.cups} more rated ${MIN_CUPS - t.cups === 1 ? 'cup' : 'cups'} with tasting notes to draw your taste map.</p>${t.families.length ? html`<p class="small muted">So far: ${t.families.flatMap(f => f.notes.map(x => x.note)).join(', ')}.</p>` : ''}`;
     const lead = one ? one.notes[0] : t.families[0];
     const say = one ? 'Within ' + one.family.toLowerCase() + ', ' + lead.note.toLowerCase() + ' leads (' + plural(lead.n, 'cup') + ').'
@@ -93,11 +94,13 @@
     return pts;
   }
   function favMap(c) {
-    let pts = favPoints(c);
+    /* a tossed bag is not one to shop for again: it is left off, so it can never sit in or stretch the zone */
+    const every = favPoints(c), tossed = every.filter(p => (c.bean(p.id) || {}).status === 'tossed').length;
+    let pts = every.filter(p => (c.bean(p.id) || {}).status !== 'tossed');
     const cups = pts.reduce((s, p) => s + p.cups, 0);
     const useAcid = pts.filter(p => p.acid != null).length >= MIN_BAGS && pts.every(p => p.acid != null);
     pts = pts.filter(p => (useAcid ? p.acid != null : p.ratio != null));
-    if (pts.length < MIN_BAGS) { const k = MIN_BAGS - pts.length; return html`<p class="takeaway">${k} more rated ${k === 1 ? 'bag' : 'bags'} to draw where your favourites sit.</p>`; }
+    if (pts.length < MIN_BAGS) { const k = MIN_BAGS - pts.length; return html`<p class="takeaway">${k} more rated ${k === 1 ? 'bag' : 'bags'} to draw where your favourites sit.</p>${tossed ? html`<p class="small muted">Tossed bags are left off.</p>` : ''}`; }
     /* y grows upward: fuller (a smaller ratio) or brighter sits high */
     const val = p => (useAcid ? p.acid : -p.ratio);
     let lo = Math.min(...pts.map(val)), hi = Math.max(...pts.map(val)); const pad = Math.max((hi - lo) * 0.2, useAcid ? 0.5 : 0.8); lo -= pad; hi += pad;
@@ -117,13 +120,18 @@
     const sx0 = Math.max(L, Math.min(...sweet.map(d => d.x)) - 22), sx1 = Math.min(W - R, Math.max(...sweet.map(d => d.x)) + 22), sy0 = Math.max(T - 8, Math.min(...sweet.map(d => d.y)) - 22), sy1 = Math.min(H, Math.max(...sweet.map(d => d.y)) + 22);
     let g = `<rect class="zone" x="${f1(sx0)}" y="${f1(sy0)}" width="${f1(sx1 - sx0)}" height="${f1(sy1 - sy0)}" rx="4"/><line class="base" x1="${L}" x2="${W - R}" y1="${H}" y2="${H}"/><line class="base" x1="${L}" x2="${L}" y1="${T - 8}" y2="${H}"/>`;
     for (let i = 1; i < cols; i++) g += `<line class="col" x1="${f1(L + cw * i)}" x2="${f1(L + cw * i)}" y1="${T - 8}" y2="${H}"/>`;
-    /* labels: each goes right, left, above or below its dot, whichever is clear */
+    /* a label stays beside its own dot (right, left, above or below); further out it gets a leader line; where neither is clear it is left off (the dot still names its bag) */
     const boxes = at0.map(d => [d.x - d.r, d.y - d.r, d.x + d.r, d.y + d.r]);
     const hit = b => b[0] < L + 2 || b[2] > W - 2 || b[1] < 0 || b[3] > H - 2 || boxes.some(o => b[0] < o[2] && b[2] > o[0] && b[1] < o[3] && b[3] > o[1]);
+    const gap = (o, b) => Math.hypot(Math.max(b[0] - o.x, 0, o.x - b[2]), Math.max(b[1] - o.y, 0, o.y - b[3])) - o.r;
     at0.forEach(d => {
-      const t = short(d.p.name, 13), w = t.length * 6.2, tries = [0, 14, 28].flatMap(far => [['start', d.x + d.r + 4, d.y + 4 + far, d.x + d.r + 4], ['end', d.x - d.r - 4, d.y + 4 + far, d.x - d.r - 4 - w], ['middle', d.x, d.y - d.r - 5 - far, d.x - w / 2], ['middle', d.x, d.y + d.r + 12 + far, d.x - w / 2], ['start', d.x - d.r, d.y - d.r - 5 - far, d.x - d.r], ['start', d.x - d.r, d.y + d.r + 12 + far, d.x - d.r]]);
-      const ok = tries.find(k => !hit([k[3], k[2] - 10, k[3] + w, k[2] + 3]));
-      if (ok) { boxes.push([ok[3], ok[2] - 10, ok[3] + w, ok[2] + 3]); d.label = `<text class="nm" x="${f1(ok[1])}" y="${f1(ok[2])}" text-anchor="${ok[0]}">${esc(t)}</text>`; }
+      const t = short(d.p.name, 13), w = t.length * 7;
+      const spots = far => [['start', d.x + d.r + 4 + far, d.y + 4, d.x + d.r + 4 + far], ['end', d.x - d.r - 4 - far, d.y + 4, d.x - d.r - 4 - far - w], ['middle', d.x, d.y - d.r - 5 - far, d.x - w / 2], ['middle', d.x, d.y + d.r + 13 + far, d.x - w / 2],
+        ['start', d.x - d.r, d.y - d.r - 5 - far, d.x - d.r], ['start', d.x - d.r, d.y + d.r + 13 + far, d.x - d.r], ['end', d.x + d.r, d.y - d.r - 5 - far, d.x + d.r - w], ['end', d.x + d.r, d.y + d.r + 13 + far, d.x + d.r - w]];
+      const box = k => [k[3], k[2] - 11, k[3] + w, k[2] + 3];
+      let lead = '', ok = spots(0).find(k => !hit(box(k)) && at0.every(o => o === d || gap(o, box(k)) > gap(d, box(k)) + 3));
+      if (!ok) { ok = [16, 30].flatMap(spots).find(k => !hit(box(k))); if (ok) { const b = box(ok), x = Math.max(b[0], Math.min(b[2], d.x)), y = Math.max(b[1], Math.min(b[3], d.y)), len = Math.hypot(x - d.x, y - d.y) || 1; lead = `<line class="lead" x1="${f1(d.x + (x - d.x) / len * d.r)}" y1="${f1(d.y + (y - d.y) / len * d.r)}" x2="${f1(x)}" y2="${f1(y)}"/>`; } }
+      if (ok) { boxes.push(box(ok)); d.label = `${lead}<text class="nm" x="${f1(ok[1])}" y="${f1(ok[2])}" text-anchor="${ok[0]}">${esc(t)}</text>`; }
     });
     g += at0.map(d => `<a href="#/bean/${encodeURIComponent(d.p.id)}" class="fd" aria-label="${esc(d.p.name)}: ${n1(d.p.score)} out of 5 over ${plural(d.p.cups, 'cup')}"><circle class="hit" cx="${f1(d.x)}" cy="${f1(d.y)}" r="18"/><circle class="dot${d.p.score >= best - 0.4 ? ' top' : ''}" cx="${f1(d.x)}" cy="${f1(d.y)}" r="${f1(d.r)}"/>${d.label || ''}</a>`).join('');
     const xl = ['LIGHT', '', 'MEDIUM', '', 'DARK'].concat(unknown ? ['?'] : []);
@@ -134,8 +142,8 @@
     const where = rs.length ? (rs.length === 1 ? rn(rs[0]) + ' roasts' : rn(rs[0]) + ' to ' + rn(rs[rs.length - 1]) + ' roasts') : 'no noted roast level';
     const y = I().mean(sweet.map(d => val(d.p))), all = I().mean(pts.map(val)), lean = y - all > (useAcid ? 0.3 : 0.25) ? (useAcid ? 'brighter' : 'brewed fuller') : all - y > (useAcid ? 0.3 : 0.25) ? (useAcid ? 'softer' : 'brewed lighter') : '';
     return html`<p class="takeaway">Shop the shaded zone: your favourites sit at ${where}${lean ? ', ' + lean + ' than your average' : ''}.</p>
-      ${raw(`<svg class="fmap" viewBox="0 0 ${W} ${H + 24}" role="group" aria-label="Your bags by roast and ${useAcid ? 'acidity' : 'strength'}. Bigger dots scored higher.">${g}</svg>`)}
-      <p class="lbl ccount">${plural(pts.length, 'bag')} · ${plural(cups, 'rated cup')}${cups < 12 || pts.length < 4 ? ' · early read' : ''} · bigger dot, better score</p>`;
+      ${raw(`<svg class="fmap" viewBox="0 0 ${W} ${H + 26}" role="group" aria-label="Your bags by roast and ${useAcid ? 'acidity' : 'strength'}. Bigger dots scored higher.">${g}</svg>`)}
+      <p class="lbl ccount">${plural(pts.length, 'bag')} · ${plural(cups, 'rated cup')}${cups < 12 || pts.length < 4 ? ' · early read' : ''} · bigger dot, better score${tossed ? ' · ' + plural(tossed, 'tossed bag') + ' left off' : ''}</p>`;
   }
 
   /* ---------- a bag's dial-in story: score cup by cup, a mark wherever the recipe changed, a ring on the dialled-in cup ---------- */
@@ -157,10 +165,13 @@
     const X = i => L + (cups.length === 1 ? 0 : i / (cups.length - 1)) * (W - L - R - 8) + 4, Y = v => T + (5 - v) / 4 * (H - T - Bt);
     const marks = cups.map((c, i) => (i ? changes(cups[i - 1], c) : []));
     let g = `<line class="base" x1="${L}" x2="${W - R}" y1="${H - Bt + 4}" y2="${H - Bt + 4}"/>` + [1, 3, 5].map(v => `<text class="t" x="${L - 8}" y="${f1(Y(v) + 3)}" text-anchor="end">${v}</text>`).join('');
+    const used = [-99, -99];
     marks.forEach((m, i) => {
       if (!m.length) return;
       const x = f1(X(i)), anchor = i === cups.length - 1 ? 'end' : 'middle';
-      g += `<g class="mk"><line x1="${x}" x2="${x}" y1="${T - 6}" y2="${H - Bt + 4}"/><text x="${x}" y="${i % 2 ? 9 : 20}" text-anchor="${anchor}">${esc(m[0].toUpperCase() + (m.length > 1 ? ' +' + (m.length - 1) : ''))}</text></g>`;
+      const t = m[0].toUpperCase() + (m.length > 1 ? ' +' + (m.length - 1) : ''), w = t.length * 8.4, left = anchor === 'end' ? X(i) - w : X(i) - w / 2, row = [i % 2, 1 - i % 2].find(r => left > used[r] + 14);
+      if (row != null) used[row] = left + w;
+      g += `<g class="mk"><line x1="${x}" x2="${x}" y1="${T - 6}" y2="${H - Bt + 4}"/>${row == null ? '' : `<text x="${x}" y="${row ? 11 : 24}" text-anchor="${anchor}">${esc(t)}</text>`}</g>`;
     });
     g += `<polyline class="ln" points="${cups.map((c, i) => f1(X(i)) + ',' + f1(Y(c.rating))).join(' ')}"/>`;
     const di = dial && dial.dialled ? cups.findIndex(c => c.id === dial.dialled.id) : -1, dialled = di >= 0 && dial.state === 'dialled';

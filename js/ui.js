@@ -36,7 +36,7 @@
     mail: '<rect x="3" y="5" width="18" height="14" rx="1"/><path d="M3 7l9 6 9-6"/>',
     heart: '<path d="M12 20s-8-4.500-8-11a4.500 4.500 0 0 1 8-2.800A4.500 4.500 0 0 1 20 9c0 6.500-8 11-8 11z"/>',
     download: '<path d="M12 3v12M7 10.500l5 5 5-5M5 20h14"/>', globe: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18"/>', check: '<path d="M5 12.500l4.500 4.500L19 7"/>',
-    wake: '<circle cx="12" cy="12" r="4"/><path d="M12 3v2.500M12 18.500V21M3 12h2.500M18.500 12H21M5.600 5.600l1.800 1.800M16.600 16.600l1.800 1.800M5.600 18.400l1.800-1.800M16.600 7.400l1.800-1.800"/>', minus: '<path d="M5 12h14"/>',
+    wake: '<rect x="7" y="3" width="10" height="18" rx="2"/><path d="M11 18h2M3 9v6M21 9v6"/>', minus: '<path d="M5 12h14"/>',
     lap: '<path d="M5 21V4M5 4h12l-2 4 2 4H5"/>', stop: '<rect x="6" y="6" width="12" height="12" rx="1"/>'
   };
   const icon = name => raw('<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">' + (P[name] || '') + '</svg>');
@@ -76,9 +76,19 @@
   /* an inline SVG pattern def, for charts: fill with url(#id) */
   const svgPat = (i, id) => `<pattern id="${id}" width="8" height="8" patternUnits="userSpaceOnUse" style="color:var(--ink);fill:currentColor">${PATS[i]}</pattern>`;
 
-  /* ---------- toasts ---------- */
+  /* ---------- toasts: low on the screen, always above whatever holds the primary buttons (a sheet's footer, else the Brew action bar and the tab bar) ---------- */
+  function placeToasts() {
+    const top = stack[stack.length - 1]; let clear = 0;
+    if (top) { const f = $('footer', top.s.el); clear = f ? f.offsetHeight : 0; }
+    else [$('.actionbar'), $('.tabbar')].forEach(m => { if (m && m.offsetHeight) clear = Math.max(clear, innerHeight - m.getBoundingClientRect().top); });
+    const undo = $('#undo-toasts'), a = $('#toasts');
+    if (undo) undo.style.bottom = Math.round(clear + 8) + 'px';
+    if (a) a.style.bottom = Math.round(clear + 8 + (undo && undo.offsetHeight ? undo.offsetHeight + 8 : 0)) + 'px';
+  }
+  const placeSoon = () => { placeToasts(); setTimeout(placeToasts, 30); };
   function toast(msg) {
     const el = document.createElement('div'); el.className = 'toast'; el.textContent = msg; $('#toasts').appendChild(el);
+    placeSoon();
     setTimeout(() => el.remove(), 3200);
   }
 
@@ -90,7 +100,7 @@
     let t; const kill = () => { clearTimeout(t); el.remove(); };
     $('.undo', el).addEventListener('click', async () => { kill(); haptic(6); if (B.sound) B.sound.play('undo'); await onUndo(); });
     while (box.children.length >= 2) box.firstChild.remove(); /* at most two at once */
-    box.appendChild(el); t = setTimeout(kill, ms);
+    box.appendChild(el); t = setTimeout(kill, ms); placeSoon();
     return { dismiss: kill };
   }
 
@@ -118,7 +128,7 @@
     document.body.append(scrim, el);
     stack.push({ s, scrim, onClose: o.onClose, keep: o.keep });
     history.pushState({ sheet: stack.length }, '');
-    el.focus({ preventScroll: true });
+    el.focus({ preventScroll: true }); placeSoon();
     if (o.onOpen) o.onOpen(s);
     return s;
   }
@@ -129,6 +139,7 @@
     setTimeout(() => { s.el.remove(); scrim.remove(); }, 170);
     release(s.scope);
     if (top.onClose) top.onClose();
+    placeSoon();
     if (s.opener && s.opener.focus && document.contains(s.opener)) s.opener.focus({ preventScroll: true });
   }
   /* a sheet can refuse to close (for example a running timer): the history entry is put back */
@@ -295,7 +306,7 @@
   }
   /* dot-matrix columns: one per note, stacked dots in ink, the family shown as a pattern swatch under the label */
   function dotColumns({ cols, title, desc, max = 10 }) {
-    const W = 360, colW = W / Math.max(cols.length, 4), top = 8, pitch = 11, H = top + max * pitch + 80, id = 'dc' + (++cid);
+    const W = 360, colW = W / Math.max(cols.length, 4), top = 8, pitch = 11, H = top + max * pitch + 100, id = 'dc' + (++cid);
     const used = [...new Set(cols.map(c => c.pat))];
     let g = `<defs>${used.map(p => svgPat(p, id + 'p' + p)).join('')}</defs><line class="base" x1="0" x2="${W}" y1="${top + max * pitch + 4}" y2="${top + max * pitch + 4}"/>`;
     cols.forEach((c, i) => {
@@ -308,7 +319,7 @@
   }
   const segBar = parts => raw(`<div class="segbar" role="img" aria-label="${esc(parts.map(p => p.label + ' ' + p.pct + '%').join(', '))}">${parts.map(p => `<i class="${pat(p.pat)}" style="flex:${Number(p.w) || 0}" title="${esc(p.label)}"></i>`).join('')}</div>`);
 
-  B.ui = { $, $$, esc, raw, html, set, Raw, icon, methodIcon, toast, undoToast, sheet, confirm, closeAll, lazy, release, md, haptic, clamp,
+  B.ui = { placeToasts, $, $$, esc, raw, html, set, Raw, icon, methodIcon, toast, undoToast, sheet, confirm, closeAll, lazy, release, md, haptic, clamp,
     dateStr, dayLabel, shortDate, timeLabel, clock24, monoDay, famPat, notePat, bagPat, bagPatCls, pat, svgPat, PATNAMES,
     mug, dotRow, freshMeter, freshLevel, fiveDots, ratingDots, scoreSegs, detent, paintDetent, ring, emptyArt, dotPlot, rangeTrack, dotColumns, segBar };
 })();

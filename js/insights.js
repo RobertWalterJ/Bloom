@@ -135,7 +135,7 @@
   /* what he tasted, by how many cups it turned up in (not by how well those cups scored: that is the palate's job) */
   function topNotes(c) {
     const w = new Map();
-    c.rated.forEach(b => new Set([...tastedSet(b)].map(canon)).forEach(k => { const e = w.get(k) || { note: k, count: 0, rsum: 0 }; e.count++; e.rsum += b.rating; w.set(k, e); }));
+    c.rated.forEach(b => new Set([...tastedSet(b)].filter(n => !defectOf(n, c.bean(b.beanId))).map(canon)).forEach(k => { const e = w.get(k) || { note: k, count: 0, rsum: 0 }; e.count++; e.rsum += b.rating; w.set(k, e); }));
     const notes = [...w.values()].map(e => { const f = familyOf(e.note); return Object.assign(e, { weight: e.count, avg: e.rsum / e.count, family: f.family, color: f.color }); }).sort((a, b) => b.count - a.count || b.rsum - a.rsum);
     const fam = new Map();
     notes.forEach(n => { const e = fam.get(n.family) || { family: n.family, color: n.color, weight: 0 }; e.weight += n.count; fam.set(n.family, e); });
@@ -671,7 +671,10 @@
     }
     out.signals = signals.slice(0, 3); out.splitFlag = out.signals.some(s => s.kind === 'split');
     out.use = out.signals.length > 0;
-    if (out.use) { const nPool = Math.max(...out.signals.map(s => s.n || 0)); out.line = 'Based on ' + nPool + ' cups: ' + out.signals.slice(0, 2).map(s => s.line.replace(/\s*\(\d+ (of \d+ )?cups\)$/, '') + '.').join(' '); out.next = out.signals[0].say; }
+    if (out.use) { const nPool = Math.max(...out.signals.map(s => s.n || 0));
+      /* name the pool when the cups behind a finding are not all from this bag */
+      const pooled = new Set(pool.map(b => b.beanId)).size > 1 && out.signals.slice(0, 2).some(s => (s.finding ? s.finding.scope === 'all' : bag.length < 4));
+      out.line = 'Based on ' + nPool + ' cups' + (pooled ? ' across your bags' : '') + ': ' + out.signals.slice(0, 2).map(s => s.line.replace(/\s*\(\d+ (of \d+ )?cups\)$/, '') + '.').join(' '); out.next = out.signals[0].say; }
     return out;
   }
 
@@ -921,7 +924,7 @@
       flat: jar.acidity === -1, jarStrength: jar.strength || 0, strong: js ? jar.strength === 1 : is.includes('strong'), weak: js ? jar.strength === -1 : is.includes('weak'),
       uneven: dx.verdict === 'uneven' || is.some(i => ['channeling', 'uneven-bed', 'silty'].includes(i)) };
     const best = cups.reduce((a, b) => (b.rating >= a.rating ? b : a));
-    const lastLine = 'Last cup: ' + [lt ? C().fmtTime(lt) : '', is.filter(isFlow).map(lab).join(', '), is.filter(i => !isFlow(i)).map(lab).join(' + '), last.rating].filter(Boolean).join(', ');
+    const lastLine = 'Last cup: ' + [lt ? C().fmtTime(lt) : '', is.filter(isFlow).map(lab).join(', '), is.filter(i => !isFlow(i)).map(lab).join(' + '), 'scored ' + last.rating].filter(Boolean).join(', ') + '.';
     /* the bloom: did the last cup flag it, and what multiple of the dose did it use */
     const lastMult = cupMult(last), dry = is.includes('dry-clumps'), gassy = is.includes('gassy'), flat = is.includes('flat-bloom') && !dry && !gassy, lastBloomS = (last.pourPlan && last.pourPlan.bloomS) || null;
     const rep = c => (c.issues || []).some(i => ['dry-clumps', 'gassy', 'flat-bloom'].includes(i)), repRecent = cups.slice(-3).some(rep), dryRecent = cups.slice(-3).some(c => (c.issues || []).includes('dry-clumps'));
@@ -930,7 +933,7 @@
     const bloom = { lastMult, lastBloomS, dry, gassy, flat, dryRecent, reported: dry || gassy || flat, hold: held ? { mult: held.v, bloomS: held.bloomS, how: held.how, rule: held.rule } : null };
     /* multi-cup evidence first; with nothing to say across cups the advice rests on this cup alone, and says so */
     const evid = evidence(brews, { beanId: bean.id, method });
-    const evidence_ = evid.use ? evid.line : 'From this cup only. ' + lastLine;
+    const evidence_ = evid.use ? evid.line : (cups.length === 1 ? 'From this cup only. ' : 'No pattern across your cups yet. ') + lastLine;
     let outcomeText = '';
     if (outcome) {
       const a = outcome.prev, b = outcome.cup, ta = total(a), tb = total(b), noun = outcome.delta[0] ? C().leverNoun(outcome.delta[0]) : 'That change', bits = [];
@@ -938,7 +941,7 @@
       if (a.rating !== b.rating) bits.push('the score from ' + a.rating + ' to ' + b.rating);
       outcomeText = (bits.length ? noun + ' ' + (outcome.improved ? 'brought ' : 'took ') + bits.join(' and ') + '.' : noun + ' left the cup where it was (' + b.rating + ').') + (outcome.improved ? ' Keeping it.' : ' Going back to the previous recipe.');
     }
-    return { method, n: cups.length, last, lastTotalS: lt, medianTotalS: ts.length ? (ts.length % 2 ? ts[(ts.length - 1) / 2] : (ts[ts.length / 2 - 1] + ts[ts.length / 2]) / 2) : null, targetS: tg,
+    return { method, n: cups.length, cups, last, lastTotalS: lt, medianTotalS: ts.length ? (ts.length % 2 ? ts[(ts.length - 1) / 2] : (ts[ts.length / 2 - 1] + ts[ts.length / 2]) / 2) : null, targetS: tg,
       flow: flowOf(last), taste, best, base, failed, tried, close: last.rating >= 3.5, dial, outcome, outcomeText, evidence: evidence_, evid, bloom, fixed: (last.grind || {}).source !== 'home' };
   }
   /* the adjusted recipe for a bag's next pour over (or null), from the standard recipe for its roast */
@@ -951,7 +954,7 @@
   function nextAdvice(bean, method, brews, settings, waterG, brewer) {
     const { profile, ad } = bagAdvice(bean, method, brews, settings, waterG, brewer);
     if (!profile) return null;
-    const out = { outcome: profile.outcomeText || '', first: '', more: [], basis: profile.evidence || '', multi: !!(profile.evid && profile.evid.use) };
+    const out = { outcome: profile.outcomeText || '', first: '', more: [], basis: (ad ? ad.evidence : profile.evidence) || '', multi: !!(profile.evid && profile.evid.use) };
     if (!ad) return out;
     if (ad.mode === 'hold' && !ad.changes.length) { out.mode = 'hold'; out.first = 'Brew it the same way once more.'; return out; }
     const lines = ad.changes.map(c => c.say);
@@ -961,5 +964,5 @@
     return out;
   }
 
-  B.insights = { styleMap, ratedStyles, styleCtx, styleProfile, penalties, dialState, dialLine, bagDial, roastBands, startFrom, bagCoffee, real, defectOf, roastSignals, roastCheck, dialSteps, recipeKey, tossLine, MIN_N, mean, r1, quantile, shrink, canon, familyOf, noteLabel, parseNotes, flowOf, bagProfile, bagAdvice, nextAdvice, evidence, cupVars, ctx, overview, favourites, topNotes, leaders, sweetSpots, freshnessCurve, issueStats, noteAccuracy, palate, discovery, bestRecipe, statsFor, hasOrigin, hasProcess, beanStats, diagnose, roasterNote, mapPoint, tastedSet, list, lc, mLabel, total };
+  B.insights = { intent, styleMap, ratedStyles, styleCtx, styleProfile, penalties, dialState, dialLine, bagDial, roastBands, startFrom, bagCoffee, real, defectOf, roastSignals, roastCheck, dialSteps, recipeKey, tossLine, MIN_N, mean, r1, quantile, shrink, canon, familyOf, noteLabel, parseNotes, flowOf, bagProfile, bagAdvice, nextAdvice, evidence, cupVars, ctx, overview, favourites, topNotes, leaders, sweetSpots, freshnessCurve, issueStats, noteAccuracy, palate, discovery, bestRecipe, statsFor, hasOrigin, hasProcess, beanStats, diagnose, roasterNote, mapPoint, tastedSet, list, lc, mLabel, total };
 })();

@@ -515,6 +515,46 @@
     if (r.bloomHow) o.bloomHow = r.bloomHow;
     return Object.keys(o).length ? o : null;
   }
+  /* One decision, one explanation. Every finding shown beside the recommendation is checked against the recipe it resolves to: either the recipe does what the
+     finding points to, or one plain sentence says why it holds. r is the resolved recipe. */
+  const SIG_LEVER = { ratio: 'ratio', tempTo: 'temp', hotter: 'temp', cooler: 'temp', bloom: 'bloom', longer: 'pours', shorter: 'pours', gentler: 'pours', even: 'pours', split: 'split' };
+  function follows(sg, r, lastR, split) {
+    switch (sg.kind) {
+      case 'ratio': return sg.v != null ? Math.abs(r.ratio - sg.v) <= 0.3 : Math.sign(round(r.ratio - lastR.ratio, 1)) === Math.sign(sg.d);
+      case 'tempTo': return Math.abs(r.tempC - sg.v) < 1.5;
+      case 'hotter': return r.tempC > lastR.tempC;
+      case 'cooler': return r.tempC < lastR.tempC;
+      case 'bloom': return sg.s ? Math.abs(r.bloomS - sg.s) <= 7 : Math.abs(r.bloomMult - (sg.v || BLOOM_DEFAULT)) <= 0.25;
+      case 'longer': return r.pours >= 4;
+      case 'shorter': case 'gentler': return r.pours <= 2 || r.swirl === 'none' || r.swirl === 'gentle';
+      case 'even': return r.pours <= 2 || r.bloomMult >= 3.5;
+      case 'split': return !!split;
+      default: return true;
+    }
+  }
+  function holdWhy(sg, r, x) {
+    const lever = SIG_LEVER[sg.kind], { p, base, mode, main, failed, locked } = x;
+    if (lever === 'split') return 'Not splitting: this batch fits one cone.';
+    const what = lever === 'ratio' ? '1:' + (+r.ratio).toFixed(1) : lever === 'temp' ? r.tempC + ' °C' : lever === 'bloom' ? 'the bloom' : 'the pours';
+    const say = t => 'Holding ' + what + ': ' + t;
+    if (lever === 'ratio' && base.ratioLocked) return say('you set the ratio by hand.');
+    if (mode === 'confirm') {
+      const target = sg.v != null && (lever === 'ratio' || lever === 'temp') ? sg.v : null;
+      if (target != null) {
+        const k = (p.cups || []).filter(c => (lever === 'ratio' ? Math.abs((+c.ratio || c.waterG / c.doseG) - target) <= 0.3 : Math.abs(c.tempC - target) < 1.5)).length;
+        if (k < 3) return say((k ? 'only ' + k + (k === 1 ? ' cup' : ' cups') : 'no cup') + ' of this bag at ' + (lever === 'ratio' ? '1:' + round(target, 1) : Math.round(target) + ' °C') + ', too few to switch; repeat to confirm.');
+      }
+      return say('one good cup can be luck, so repeat to confirm first.');
+    }
+    if (mode === 'dialled') return say('you have scored this recipe well twice.');
+    if (mode === 'repeat') return say('your best cup of this bag (' + (p.best || {}).rating + ') used it.');
+    if (mode === 'settled') return say('it scored better when you went back and forth.');
+    if (mode === 'drifting') return say('freshness comes first after a slip.');
+    if (locked.includes(lever)) return say('you went back and forth on it, so it rests.');
+    if (failed.some(k => k.startsWith(lever + ':'))) return say('a change there did not help on this bag.');
+    if (main) return say('one change per cup, and ' + main.label + ' goes first.');
+    return say('not enough in it to change yet.');
+  }
   function adapt(base, p, bean, o) {
     if (!p || !base || base.method !== 'pourover' || (p.method && p.method !== 'pourover')) return null;
     o = o || {};
@@ -611,7 +651,12 @@
       .map(l => { const a = { k: l.k, v: l.v }; if (l.d != null) a.d = l.d; if (l.k === 'pours') { a.bloomS = l.bloomS; a.swirl = l.swirl; } if (l.k === 'bloom') { a.bloomS = l.bloomS; a.how = l.how; a.rule = l.rule; a.flat = l.flat || undefined; } return a; });
     const summary = mode === 'dialled' || mode === 'confirm' || mode === 'repeat' || mode === 'settled' ? (mode === 'confirm' ? 'Confirm ' : 'Repeat ') + recipeText(exact).replace(/, /g, ' · ')
       : mode === 'hold' ? 'Keep the recipe' : [pours && pours.label, bloom && bloom.label, ratio && ratio.label, temp && temp.label].filter(Boolean).join(' · ') || 'Check freshness';
-    return { variant: 'adjusted', mode, headline, changes, adjustments, opts, ratio: ratioNew, tempC, summary, dial, drawdown: dd, splitBatch: split, nextBagNote: nb, evidence: p.evidence || '',
+    const resolved = { ratio: ratioNew != null ? ratioNew : base.ratio, tempC: tempC != null ? tempC : base.tempC, bloomMult: (opts && opts.bloomMult) || BLOOM_DEFAULT, bloomS: (opts && opts.bloomS) || 45, pours: (opts && opts.pours) || 3, swirl: (opts && opts.swirl) || '' };
+    const lastR = cupRecipe(p.last, base) || resolved, main = picked.find(l => l.role === 'primary' && !l.advice), ctx = { p, base, mode, main, failed, locked };
+    const explain = sg => (changes.some(c => !c.advice && c.ev && c.ev === sg.line) || follows(sg, resolved, Object.assign({}, lastR, { tempC: lastR.tempC || base.tempC }), split) ? '' : holdWhy(sg, resolved, ctx));
+    const shown = p.evid && p.evid.use ? p.evid.signals.slice(0, 2) : [];
+    const holdNote = [...new Set(shown.map(explain).filter(Boolean))].join(' ');
+    return { variant: 'adjusted', mode, headline, changes, adjustments, opts, ratio: ratioNew, tempC, summary, dial, drawdown: dd, splitBatch: split, nextBagNote: nb, evidence: [p.evidence || '', holdNote].filter(Boolean).join(' '), holdNote, explain,
       basis: p.evid && p.evid.use ? 'cups' : 'single', conflict: !!(p.evid && p.evid.conflict && p.evid.use), outcome: p.outcomeText ? { text: p.outcomeText, improved: p.outcome && p.outcome.improved } : null };
   }
 

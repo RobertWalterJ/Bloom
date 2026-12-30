@@ -176,7 +176,7 @@ select { appearance: none; background-image: none; }
 .ringf .rv { position: absolute; top: 0; left: 0; right: 0; height: 104px; display: flex; align-items: center; justify-content: center; gap: 2px; font: 700 40px var(--doto); font-variation-settings: "ROND" 100; letter-spacing: -.02em; } .ringf .rv small { font: 700 12px var(--mono); letter-spacing: 0; margin-top: 18px; }
 .ringf .cap { text-align: center; }
 .chart { display: block; width: 100%; height: auto; overflow: visible; }
-.chart text.t { font: 400 10px var(--mono); fill: var(--label); letter-spacing: .04em; text-transform: uppercase; }
+.chart text.t { font: 400 13px var(--mono); fill: var(--label); letter-spacing: .04em; text-transform: uppercase; }
 .chart text.t.w { fill: var(--ink); font-weight: 700; }
 .chart .base { stroke: var(--rule); stroke-width: 1; } .chart .rule { stroke: var(--ink-3); stroke-width: 1; }
 .chart .pt { fill: var(--ink); } .chart .pt.last { fill: var(--red); } .chart .tr { fill: var(--ink-3); } .chart .win { fill: var(--ink); opacity: .13; }
@@ -317,7 +317,7 @@ ul.tight { margin: 0 0 12px; padding-left: 1.1em; } ul.tight li { margin: 4px 0;
 /* DIAGNOSIS */
 .xframe { padding: 14px 10px 6px; border-radius: var(--r); border: 1.5px solid var(--edge); max-width: 340px; margin: 4px auto 12px; box-shadow: 3px 3px 0 var(--edge); }
 .xmap { width: 100%; height: auto; display: block; } .xmap .gd { fill: var(--ink-3); opacity: .5; } .xmap .ideal { fill: none; stroke: var(--ink); stroke-width: 1.5; stroke-dasharray: 4 3; } .xmap .ax { stroke: var(--ink-3); stroke-width: 1; opacity: .6; }
-.xmap text.t { font: 400 9px var(--mono); fill: var(--label); letter-spacing: .1em; } .xmap .xdot { fill: var(--red); stroke: var(--bg); stroke-width: 2; } .xmap .prev { fill: none; stroke: var(--ink); stroke-width: 1.5; } .xmap .trail, .xmap .jit { fill: var(--ink); } .xmap .jit { fill: var(--red); }
+.xmap text.t { font: 400 12px var(--mono); fill: var(--label); letter-spacing: .1em; } .xmap .xdot { fill: var(--red); stroke: var(--bg); stroke-width: 2; } .xmap .prev { fill: none; stroke: var(--ink); stroke-width: 1.5; } .xmap .trail, .xmap .jit { fill: var(--ink); } .xmap .jit { fill: var(--red); }
 .legend-l { font: 400 11px/1.5 var(--mono); letter-spacing: .04em; color: var(--label); margin: 0 0 24px; max-width: 340px; margin-inline: auto; }
 .verdict { font: 700 28px/1.1 var(--display); letter-spacing: -.03em; margin: 0 0 8px; } .headline { font-size: 17px; margin: 0 0 24px; }
 .dxv .lbl { margin: 24px 0 8px; } .one { padding: 14px 14px 4px; border: 1.5px solid var(--edge); border-radius: var(--r); background: var(--raised); box-shadow: 3px 3px 0 var(--edge); margin-bottom: 14px; } .one p { font: 700 18px/1.35 var(--display); margin: 4px 0 10px; } .one .lbl { margin: 0; }
@@ -641,7 +641,7 @@ ul.tight { margin: 0 0 12px; padding-left: 1.1em; } ul.tight li { margin: 4px 0;
 .bw.tight .send { line-height: 1.25; }
 
 /* ---------- touch targets: 44 x 44 hit areas, visuals stay small where they must ---------- */
-.chip, .mchip, .rchip, .wk, .switch, .tbtn, .adj, .origbtn, .sqb, .pbx { position: relative; z-index: 1; }
+.chip, .mchip, .rchip, .wk, .switch, .tbtn, .adj, .sqb, .pbx { position: relative; z-index: 1; }
 .wk::after { content: ""; position: absolute; inset: -8px -3px; }
 .wk { width: 44px; }
 .switch::after { content: ""; position: absolute; inset: -9px -2px; }
@@ -769,21 +769,22 @@ ul.tight { margin: 0 0 12px; padding-left: 1.1em; } ul.tight li { margin: 4px 0;
 .tmap .fa { color: var(--ink); } .tmap .na { fill: var(--raised); }
 .tmap [data-act] { cursor: pointer; } .tmap .tlabels { pointer-events: none; }
 .tmap .tp rect { fill: var(--bg); stroke: var(--ink); stroke-width: 1; }
-.tmap .tp text { font: 700 11px var(--mono); fill: var(--ink); }
+.tmap .tp text { font: 700 13px var(--mono); fill: var(--ink); }
 .tmap .tn rect { fill: var(--raised); stroke: none; }
-.tmap .tn text { font: 500 11px var(--display); fill: var(--ink); }
+.tmap .tn text { font: 500 13px var(--display); fill: var(--ink); }
 .tmap .tc circle { fill: var(--bg); stroke: var(--ink); stroke-width: 1.5; }
-.tmap .tc text { font: 700 11px var(--mono); letter-spacing: .08em; fill: var(--ink); }
+.tmap .tc text { font: 700 13px var(--mono); letter-spacing: .04em; fill: var(--ink); }
 .tmlist { margin-top: 10px; row-gap: 12px; }
 .fmap .zone { fill: var(--panel); stroke: var(--ink); stroke-width: 1; stroke-dasharray: 2 4; }
 .fmap .base { stroke: var(--ink); stroke-width: 1; }
 .fmap .dot { fill: var(--bg); stroke: var(--ink); stroke-width: 1.75; } .fmap .dot.top { fill: var(--ink); }
 .fmap .hit { fill: transparent; }
-.fmap .nm { font: 500 11px var(--display); fill: var(--ink); paint-order: stroke; stroke: var(--bg); stroke-width: 3px; }
-.fmap .ax { font: 400 10px var(--mono); letter-spacing: .08em; fill: var(--ink-2); }
+.fmap .lead { stroke: var(--ink); stroke-width: 1; }
+.fmap .nm { font: 500 13px var(--display); fill: var(--ink); paint-order: stroke; stroke: var(--bg); stroke-width: 3px; }
+.fmap .ax { font: 400 13px var(--mono); letter-spacing: .08em; fill: var(--ink-2); }
 .story .ln { fill: none; stroke: var(--ink); stroke-width: 1.5; }
 .story .mk line { stroke: var(--ink-3); stroke-width: 1; stroke-dasharray: 2 3; }
-.story .mk text { font: 700 10px var(--mono); fill: var(--ink); }
+.story .mk text { font: 700 13px var(--mono); fill: var(--ink); }
 .story .ring { fill: none; stroke: var(--ink); stroke-width: 1.5; }
 .ccount { margin: 4px 0 0; color: var(--ink-3); }
 .dstory .takeaway { margin: 8px 0 4px; font-size: 15px; }
@@ -809,3 +810,20 @@ ul.tight { margin: 0 0 12px; padding-left: 1.1em; } ul.tight li { margin: 4px 0;
 
 .ctxl, .rcard > .adj { margin-bottom: 4px; }
 .fmap .col { stroke: var(--rule); stroke-width: 1; }
+
+/* ---------- second design review (v20) ---------- */
+/* brewing: time and step, calm and compact */
+.bclock { display: flex; align-items: center; gap: 14px; min-width: 0; } .bclock .doto { font-size: 44px; line-height: 1; flex: none; min-width: 3.1ch; }
+.bstep { margin: 0; min-width: 0; font: 700 14px/1.3 var(--display); }
+.nextc .small { line-height: 1.35; }
+/* picker freshness: day, a word and the Shelf's five dots */
+.pickrow .cm { width: auto; min-width: 92px; } .pickrow .cm > .lbl { letter-spacing: .04em; } .pickrow .cm .dm.five { width: 62px; }
+/* toasts sit low, above the buttons (ui.placeToasts sets the exact height) */
+#toasts { top: auto; bottom: calc(var(--tab) + env(safe-area-inset-bottom) + 14px); }
+.wk { width: auto; min-width: 44px; display: flex; align-items: center; gap: 4px; padding: 0 8px; } .wk .lbl { color: inherit; font-size: 11px; letter-spacing: .06em; white-space: nowrap; } .wk svg { width: 20px; height: 20px; }
+/* quick sheet: half-score cue, one-line summaries, a one-line meta */
+.qlab { display: flex; justify-content: space-between; gap: 8px; } .halfhint { text-transform: none; letter-spacing: .02em; white-space: nowrap; }
+.hinting .cups [data-star] { position: relative; } .hinting .cups [data-star]::after { content: ""; position: absolute; top: 10px; bottom: 10px; left: 50%; border-left: 1.5px dashed var(--ink-3); pointer-events: none; }
+.sheet.quick .rhead { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sheet.quick .qgroups .disc.qg > summary > .lbl { flex: none; white-space: nowrap; }
+.sheet.quick .qgroups .disc.qg > summary .qn { flex: 1; min-width: 0; text-align: right; font: 500 13px/1.3 var(--display); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

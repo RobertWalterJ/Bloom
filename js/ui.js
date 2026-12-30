@@ -76,15 +76,36 @@
   /* an inline SVG pattern def, for charts: fill with url(#id) */
   const svgPat = (i, id) => `<pattern id="${id}" width="8" height="8" patternUnits="userSpaceOnUse" style="color:var(--ink);fill:currentColor">${PATS[i]}</pattern>`;
 
-  /* ---------- toasts: low on the screen, always above whatever holds the primary buttons (a sheet's footer, else the Brew action bar and the tab bar) ---------- */
+  /* ---------- toasts: low on the screen, above whatever holds the primary buttons (a sheet's footer, else the Brew action bar and the tab bar)
+     and never on top of another button in view. If there is no free slot, they stay just above that bar. ---------- */
   function placeToasts() {
     const top = stack[stack.length - 1]; let clear = 0;
     if (top) { const f = $('footer', top.s.el); clear = f ? f.offsetHeight : 0; }
     else [$('.actionbar'), $('.tabbar')].forEach(m => { if (m && m.offsetHeight) clear = Math.max(clear, innerHeight - m.getBoundingClientRect().top); });
-    const undo = $('#undo-toasts'), a = $('#toasts');
-    if (undo) undo.style.bottom = Math.round(clear + 8) + 'px';
-    if (a) a.style.bottom = Math.round(clear + 8 + (undo && undo.offsetHeight ? undo.offsetHeight + 8 : 0)) + 'px';
+    const taken = $$(top ? '.body .btn' : '#main .btn, #main .acts button', top ? top.s.el : document)
+      .map(b => b.getBoundingClientRect()).filter(r => r.width && r.height && r.bottom > 0 && r.top < innerHeight);
+    const roof = $('#topbar') ? Math.max(0, $('#topbar').getBoundingClientRect().bottom) : 0;
+    /* the lowest bottom offset, from start up, where a box of height h covers no button */
+    const free = (start, h) => {
+      let at = start;
+      for (let i = 0; i <= taken.length; i++) {
+        const y = innerHeight - at, hit = taken.filter(r => r.bottom > y - h - 4 && r.top < y + 4);
+        if (!hit.length) return at;
+        at = innerHeight - Math.min(...hit.map(r => r.top)) + 8;
+        if (innerHeight - at - h < roof) break;
+      }
+      return start;
+    };
+    let next = clear + 8;
+    [$('#undo-toasts'), $('#toasts')].forEach(box => {
+      if (!box) return;
+      const h = box.offsetHeight, at = h ? free(next, h) : next;
+      box.style.bottom = Math.round(at) + 'px';
+      if (h) next = at + h + 8;
+    });
   }
+  /* a button can scroll under a toast that is already up */
+  addEventListener('scroll', () => { if (document.querySelector('.toast')) placeToasts(); }, { passive: true, capture: true });
   const placeSoon = () => { placeToasts(); setTimeout(placeToasts, 30); };
   function toast(msg) {
     const el = document.createElement('div'); el.className = 'toast'; el.textContent = msg; $('#toasts').appendChild(el);

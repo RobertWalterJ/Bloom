@@ -36,11 +36,16 @@
   };
 
   /* ---------- coffee styles ----------
-     A bag is specialty, everyday or one of the owner's own styles, so that two kinds of coffee never share one taste profile.
-     The suggestion reads what is on the bag; the owner's own choice (bean.style) always wins. */
-  const STYLE_BASE = [{ id: 'specialty', name: 'Specialty' }, { id: 'everyday', name: 'Everyday' }];
+     A bag is specialty, mass market or one of the owner's own styles, so that two kinds of coffee never share one taste profile.
+     The split is about how coffee is made and sold, never about who drinks it. Mass market keeps the stored id 'everyday'.
+     The suggestion reads how traceable the bag is; the owner's own choice (bean.style) always wins. */
+  const MASS = 'everyday';
+  const STYLE_BASE = [{ id: 'specialty', name: 'Specialty' }, { id: MASS, name: 'Mass market' }];
   const HOUSE_ROASTERS = /^\s*(the\s+hub\b|hub\b|detour\b|hale\b|ethica\b)/i;
-  const EVERYDAY_PER_100G = 4.5;
+  /* supermarket and national brands */
+  const MASS_BRANDS = /^\s*(tim\s*horton'?s?|maxwell\s+house|folgers|nabob|melitta|kirkland|president'?s\s+choice|pc\b|no\s+name|compliments\b|great\s+value|nescaf|van\s+houtte|mc\s*caf|hills\s+bros|chock\s+full|chase\s*(&|and)\s*sanborn|yuban|starbucks|lavazza|illy\b)/i;
+  /* price per 100 g that settles a tie: a named country and nothing else */
+  const TIE_PER_100G = 4.5;
   function styles(settings) {
     const s = settings || (B.db && B.db.settings.get()) || {};
     return STYLE_BASE.concat((s.styles || []).filter(x => x && x.id && x.name)).slice(0, 6);
@@ -50,15 +55,17 @@
     const low = v => String(v || '').trim().toLowerCase(), r = low(bean.roaster);
     if (HOUSE_ROASTERS.test(r)) return 'specialty';
     if (r && (beans || []).filter(b => b.id !== bean.id && b.style === 'specialty' && low(b.roaster) === r).length >= 2) return 'specialty';
-    const price = +bean.price, g = +bean.weightG;
-    if (price > 0 && g > 0) return price / g * 100 < EVERYDAY_PER_100G ? 'everyday' : 'specialty';
+    if (MASS_BRANDS.test(r)) return MASS;
     const os = origins(bean), any = k => os.some(o => low(o[k]) !== '');
-    if (any('producer') || any('station') || (any('country') && any('process'))) return 'specialty';
-    if (bean.roastLevel === 'dark' || bean.roastLevel === 'medium-dark') return 'everyday';
-    return r && !any('country') && !any('process') ? 'everyday' : 'specialty';
+    const varieties = (bean.varieties || []).length > 0 || os.some(o => (o.varieties || []).length > 0);
+    if (any('region') || any('producer') || any('station') || any('process') || varieties || bean.roastDate || (bean.bagNotes || []).length) return 'specialty';
+    const price = +bean.price, g = +bean.weightG;
+    return any('country') && price > 0 && g > 0 && price / g * 100 >= TIE_PER_100G ? 'specialty' : MASS;
   }
   const styleOf = (bean, beans, settings) => (!bean ? null : bean.style && styles(settings).some(x => x.id === bean.style) ? bean.style : suggestStyle(bean, beans));
   const styleName = (id, settings) => (styles(settings).find(x => x.id === id) || { name: id || '' }).name;
+  /* the name used in front of a noun: "mass-market cups" */
+  const styleAdj = (id, settings) => (id === MASS ? 'mass-market' : styleName(id, settings).toLowerCase());
 
   /* grinders */
   const grinderByName = (name, grinders) => (grinders || []).find(g => g.name === name) || null;
@@ -408,10 +415,24 @@
     return null;
   }
 
+  /* Where a mass-market pour over starts: a little stronger, a little cooler, and a short gentle bloom, because little gas is left.
+     A very fresh roast date still decides the bloom (bloomMult null), and anything set by hand in Settings stays. Dial-in works from this base. */
+  function styleStart(bean, method, settings, beans) {
+    if (!bean || method !== 'pourover' || styleOf(bean, beans, settings) !== MASS) return null;
+    const roast = bean.roastLevel, set = (settings && settings.methods && settings.methods[method]) || {};
+    const std = { ratio: ratioFor(method, roast, settings), tempC: tempFor(method, roast, settings) };
+    const ratio = set.ratio == null ? round(clamp(std.ratio - 0.5, 13, 19), 1) : std.ratio;
+    const tempC = set.tempC == null || set.tempC === '' ? Math.round(clamp(std.tempC - (roast === 'dark' || roast === 'medium-dark' ? 1 : 2), 85, 98)) : std.tempC;
+    const fresh = bloomPrior(bean, Date.now()).kind === 'fresh';
+    return { ratio, tempC, bloomMult: fresh ? null : BLOOM_MIN, bloomS: fresh ? null : 30, std };
+  }
+  /* "Use standard recipe", remembered per bag on this device */
+  const standardOnly = id => !!((B.db && B.db.ls.get('stdrecipe', {})) || {})[id];
   /* the base recipe for a bag before any adjustment */
-  function standardBase(bean, method, brewer, settings, waterG) {
+  function standardBase(bean, method, brewer, settings, waterG, beans) {
     const roast = bean && bean.roastLevel;
-    return { method, brewer: brewer || (methodOf(method).brewers || [])[0] || '', waterG: waterG || 300, ratio: ratioFor(method, roast, settings), tempC: tempFor(method, roast, settings), ratioLocked: false };
+    const mm = bean && !standardOnly(bean.id) ? styleStart(bean, method, settings, beans || (B.app && B.app.state.beans)) : null;
+    return { method, brewer: brewer || (methodOf(method).brewers || [])[0] || '', waterG: waterG || 300, ratio: mm ? mm.ratio : ratioFor(method, roast, settings), tempC: mm ? mm.tempC : tempFor(method, roast, settings), ratioLocked: false };
   }
   /* levers read straight from the multi-cup evidence (insights.evidence): each signal says which way to move, each lever keeps the finding that backs it */
   function evLevers(p, base, bean) {
@@ -661,7 +682,7 @@
   }
 
   B.calc = { origins, isBlend, originText, regionText, parseBlend, beanGrind, n, round, clamp, fmtTime, parseTime, daysBetween, grinderByName, clicksToIndex, indexToClicks, stepClicks, nearestDescriptor, descriptorIndex, shopIndex, shopKey,
-    bloomWater, bloomText, bloomPrior, styles, suggestStyle, styleOf, styleName, RULES, changeKey, cupRecipe, recipeText, recipeOpts, shopName,
+    bloomWater, bloomText, bloomPrior, styles, suggestStyle, styleOf, styleName, styleAdj, styleStart, RULES, changeKey, cupRecipe, recipeText, recipeOpts, shopName,
     normGrind, askStep, shopText, isCafe, ratioFor, tempFor, retained, solve, recipe, schedule, targetTotal, freshness, suggestGrind,
     hasNoteSep, splitNotes, noteCanon, standardBase, adapt, nextBagNote, leverNoun };
 })();

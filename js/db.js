@@ -39,6 +39,7 @@
       o.name = text(o.name, 200);
       each(o, 'roaster country region producer station process boughtFrom beanName', v => text(v, 200));
       each(o, 'roastLevel roastDate openedDate', v => text(v, 40));
+      if (o.style === 'massmarket') o.style = 'everyday'; /* mass market is stored as 'everyday' */
       if (o.style !== undefined && !(typeof o.style === 'string' && /^[a-z0-9-]{1,32}$/.test(o.style))) delete o.style;
       each(o, 'notes', v => text(v, 20000)); each(o, 'nextBagNote endNote', v => text(v, 2000));
       each(o, 'price weightG altitudeM createdAt updatedAt endedAt', numOrNull);
@@ -100,7 +101,7 @@
     each(o, 'volumeMode defaultMethod defaultGrinder units', v => text(v, 200)); each(o, 'updatedAt', v => clampTime(numOrNull(v) || 0));
     if (o.roasters !== undefined) o.roasters = (Array.isArray(o.roasters) ? o.roasters : []).filter(isObj).slice(0, 100).map(r => ({ name: text(r.name, 200), city: text(r.city, 200) })).filter(r => r.name);
     if (o.styles !== undefined) o.styles = (Array.isArray(o.styles) ? o.styles : []).filter(isObj).map(x => ({ id: text(x.id, 32), name: text(x.name, 24).trim() }))
-      .filter((x, i, a) => /^[a-z0-9-]{1,32}$/.test(x.id) && !['specialty', 'everyday', 'all'].includes(x.id) && x.name && a.findIndex(y => y.id === x.id) === i).slice(0, 4);
+      .filter((x, i, a) => /^[a-z0-9-]{1,32}$/.test(x.id) && !['specialty', 'everyday', 'massmarket', 'all'].includes(x.id) && x.name && a.findIndex(y => y.id === x.id) === i).slice(0, 4);
     if (o.grinders !== undefined) o.grinders = (Array.isArray(o.grinders) ? o.grinders : []).filter(isObj).slice(0, 30).map(g => ({ name: text(g.name, 200), min: numOrNull(g.min) || 0, max: numOrNull(g.max) || 0, unit: text(g.unit, 20) || 'setting' }));
     if (o.methods !== undefined) { const m = {}; if (isObj(o.methods)) ['pourover', 'frenchpress', 'aeropress'].forEach(k => { if (isObj(o.methods[k])) { const within = (v, lo, hi) => (v == null ? null : Math.min(hi, Math.max(lo, v))); m[k] = { ratio: within(numOrNull(o.methods[k].ratio), 13, 19), tempC: within(numOrNull(o.methods[k].tempC), 80, 100) }; } }); o.methods = m; }
     return o;

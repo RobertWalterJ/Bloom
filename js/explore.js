@@ -38,8 +38,8 @@
     const brewStyle = onBrew ? C().styleOf(onBrew, c.beans, settings) : null;
     const style = !multi ? 'all' : V.style === 'all' || styles.some(x => x.id === V.style) ? V.style : styles.some(x => x.id === brewStyle) ? brewStyle : 'all';
     /* everything below reads the style-scoped set (sc); c is only for the streak, per-style averages and what has been tried */
-    const sc = I().styleCtx(c, style, settings), ov = Object.assign(I().overview(sc), { streak: I().overview(c).streak }), notes = I().topNotes(sc), sName = style === 'all' ? '' : C().styleName(style, settings).toLowerCase();
-    const styleSwitch = multi ? html`<div class="chips styleswitch" role="group" aria-label="Coffee style">${styles.map(x => [x.id, x.name]).concat([['all', 'All']]).map(([k, l]) => html`<button type="button" class="chip" data-act="ins-style" data-v="${k}" aria-pressed="${pr(style === k)}">${l}</button>`)}</div>` : '';
+    const sc = I().styleCtx(c, style, settings), ov = Object.assign(I().overview(sc), { streak: I().overview(c).streak }), notes = I().topNotes(sc), sName = style === 'all' ? '' : C().styleAdj(style, settings);
+    const styleSwitch = multi ? html`<div class="chips styleswitch" role="group" aria-label="Coffee style">${styles.map(x => [x.id, x.name]).concat([['all', 'All']]).map(([k, l]) => html`<button type="button" class="chip" data-act="ins-style" data-v="${k}" aria-pressed="${pr(style === k)}">${l}</button>`)}</div>${B.reads.link()}` : '';
     const lb = I().leaders[V.board](sc);
     const methods = Object.keys(KB().methods).filter(m => sc.rated.some(b => b.method === m));
     const method = methods.includes(V.method) ? V.method : methods[0];
@@ -117,7 +117,7 @@
     const likeBody = pal.ready ? html`${pal.sentence ? html`<p class="takeaway">${pal.sentence}</p>` : html`<p class="takeaway">Rated so far: ${cupsW(pal.n)} from ${bagsW(pal.bags)}. Nothing stands out above your average yet.</p>`}${conf}
       ${pal.bags < 2 ? html`<p class="small muted">All from one bag so far, so origin, process and roast cannot be told apart from the bag itself.</p>` : ''}${likeMore}
       ${how('Built from what you scored and what you tasted. Recent cups count more, and a few cups never make a strong claim. ' + (palUse ? 'Brew uses this to set a new bag’s strength and tag the bag that suits you.' : 'Suggestions from this are switched off in Settings.'))}` : multi && pal.n < I().MIN_N ? html`<p class="takeaway">${I().MIN_N - pal.n} more rated ${sName} ${I().MIN_N - pal.n === 1 ? 'cup' : 'cups'} to see what you like.</p>` : '';
-    const lookBody = pal.ready && (pal.guide.length || pal.less) ? html`<div class="looks">${pal.guide.map(g => html`<div class="look"><span class="lbl">${g.k}</span><span class="lt2">${g.t}</span></div>`)}</div>${pal.less ? html`<p class="takeaway less">${pal.less}</p>` : ''}${how('Use it as a short list for a new bag, or a menu. Items from one bag so far may be that bag, not the origin.')}` : '';
+    const lookBody = pal.ready && (pal.lookFor || pal.guide.length || pal.less) ? html`${pal.lookFor ? html`<p class="takeaway lookfor">${pal.lookFor}</p>` : ''}<div class="looks">${pal.guide.map(g => html`<div class="look"><span class="lbl">${g.k}</span><span class="lt2">${g.t}</span></div>`)}</div>${pal.less ? html`<p class="takeaway less">${pal.less}</p>` : ''}${how('Use it as a short list for a new bag, or a menu. Items from one bag so far may be that bag, not the origin.')}` : '';
 
     const nextBody = html`${disc.length ? html`<div class="snap">${disc.map(x => { const o = KB().origins[x.name], first = (o && o.profile && o.profile[0]) || (KB().processes[x.name] && KB().processes[x.name].notes && KB().processes[x.name].notes[0]);
       return html`<article class="ncard"><div class="npat ${U.pat(first ? U.notePat(first) : 8)}" aria-hidden="true"></div><span class="lbl">${x.type}</span><h3>${x.name}</h3><p>${x.reason}</p><p class="ask"><span class="lbl">ASK FOR</span> ${x.ask.replace(/^Ask for /, '')}</p>${o ? html`<a class="tbtn" href="#/learn/o/${encodeURIComponent(x.name)}">Read more</a>` : x.type === 'process' ? html`<a class="tbtn" href="#/learn/p/${encodeURIComponent(x.name)}">Read more</a>` : ''}</article>`; })}</div>` : html`<p class="muted">You have tried everything we know of. Impressive.</p>`}
@@ -246,9 +246,9 @@
   function learn(parts) {
     const S = A().state, c = I().ctx(S.beans, S.brews), kb = KB(), [kind, id] = [parts[0], decodeURIComponent(parts[1] || '')];
     if (kind === 'a') {
-      const a = kb.articles.find(x => x.id === id); if (!a) return learn([]);
-      const n = String(kb.articles.indexOf(a) + 1).padStart(2, '0');
-      return html`<article class="read"><div class="lbl">${n} · ${a.kicker} · ${a.minutes} MIN READ</div><h1 class="title big">${a.title}</h1>${md(a.body)}</article>`;
+      const reads = kb.articles.concat(B.reads.list), a = reads.find(x => x.id === id); if (!a) return learn([]);
+      const n = String(reads.indexOf(a) + 1).padStart(2, '0');
+      return html`<article class="read"><div class="lbl">${n} · ${a.kicker} · ${a.minutes} MIN READ</div><h1 class="title big">${a.title}</h1>${typeof a.body === 'function' ? a.body() : md(a.body)}</article>`;
     }
     if (kind === 'origins') {
       const by = {}; Object.entries(kb.origins).forEach(([k, v]) => (by[v.continent] = by[v.continent] || []).push(k));
@@ -275,7 +275,8 @@
     return html`<h1 class="title">Learn</h1><p class="lede">Short reads for curious brewers.</p>
       <div class="learnseg"><div class="seg three" role="group" aria-label="Learn sections">${tabs.map(([k, l]) => html`<button type="button" data-act="learn-tab" data-v="${k}" aria-pressed="${tab === k}">${l}</button>`)}</div></div>
       ${tab === 'atlas' ? atlas(kb) : tab === 'guides' ? html`<section class="sec"><div class="lbl">GUIDES</div><div class="list">${row('#/learn/processes', '↳', 'Processes', Object.keys(kb.processes).slice(0, 4).join(', ') + ' and more')}${row('#/learn/varieties', '↳', 'Varieties', Object.keys(kb.varieties).length + ' varieties')}${row('#/learn/glossary', '↳', 'Troubleshooting', 'Sour, bitter, slow, silty and more')}${row('#/learn/origins', '↳', 'All origins', Object.keys(kb.origins).length + ' origins, A to Z')}</div></section>`
-      : html`<section class="sec"><div class="list">${kb.articles.map((a, i) => row('#/learn/a/' + a.id, String(i + 1).padStart(2, '0'), a.title, a.kicker, a.minutes + ' MIN'))}</div></section>`}`;
+      : html`<section class="sec"><div class="list">${kb.articles.concat(B.reads.list).map((a, i) => row('#/learn/a/' + a.id, String(i + 1).padStart(2, '0'), a.title, a.kicker, a.minutes + ' MIN'))}</div></section>`}
+      <p class="muted small foot">${B.reads.CREDIT}</p>`;
   }
   /* Learn sections: READS is the default on a first visit; the last choice is remembered */
   const LT = ['reads', 'atlas', 'guides'];

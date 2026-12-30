@@ -274,6 +274,9 @@ select { appearance: none; background-image: none; }
 .ln { font: 700 32px/1 var(--display); letter-spacing: -.03em; } .lb { display: grid; gap: 2px; min-width: 0; } .lb b { font: 700 18px/1.25 var(--display); letter-spacing: -.01em; } .kick { font-size: 14px; color: var(--ink-2); line-height: 1.35; } .lrow > svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.75; }
 .stripe { display: inline-flex; border: 1px solid var(--ink); } .stripe i { width: 14px; height: 18px; display: block; } .stripe i + i { border-left: 1px solid var(--ink); }
 .read { max-width: 66ch; font-size: 18px; line-height: 1.65; } .read p { margin: 0 0 1.1em; } .read h2 { font-size: 22px; margin: 1.6em 0 .5em; } .read ul { padding-left: 1.2em; margin: 0 0 1.1em; } .read li { margin: .3em 0; } .read strong { font-weight: 700; }
+.read a { color: var(--ink); text-decoration: underline; text-decoration-thickness: 1.5px; text-underline-offset: 4px; overflow-wrap: anywhere; }
+.read h3 { font-size: 18px; margin: 1.4em 0 .4em; } .read .links { list-style: none; padding: 0; } .read .links li { margin: 0 0 14px; } .read .links a { display: inline-block; min-height: 24px; font-weight: 700; } .read .links span { display: block; font-size: 15px; color: var(--ink-2); }
+.tbtn.whatstyle, .tbtn.styleq { justify-content: flex-start; padding: 0; }
 .yours { margin-top: 32px; font-size: 15px; } .yours .lbl { display: block; margin-bottom: 2px; }
 ul.tight { margin: 0 0 12px; padding-left: 1.1em; } ul.tight li { margin: 4px 0; }
 

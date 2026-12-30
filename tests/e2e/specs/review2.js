@@ -135,6 +135,13 @@ module.exports = async L => {
     await page.evaluate(() => Bloom.ui.undoToast('Cup deleted.', () => {})); await settle(page, 300); eq(await clash(['#topbar', '.actionbar [data-act=brewing-now]', '.tabbar']), []);
     await quick(page); await page.click('.sheet [data-a=save]'); await settle(page, 300); eq(await clash(['.sheet footer', '.sheet header']), []);
   });
+  await check('8. the Saved toast on the bag page keeps clear of Edit and every other button, scrolled or not', async () => {
+    const { page } = await app({ seed: { beans: [bag({ id: 'r1' })] } }); await page.setViewportSize({ width: 412, height: 915 });
+    await go(page, '#/bean/r1'); await page.click('[data-act=bean-edit] >> nth=-1'); await settle(page); await page.click('.sheet [data-a=save]'); await settle(page, 700);
+    const clash = () => page.evaluate(() => { const t = document.querySelector('#toasts .toast').getBoundingClientRect(); return [...document.querySelectorAll('#topbar, .tabbar, #main .btn, #main .acts button')].filter(b => { const r = b.getBoundingClientRect(); return r.width && t.top < r.bottom && t.bottom > r.top; }).map(b => b.dataset.act || b.className); });
+    has((await text(page, '#toasts')).toUpperCase(), 'SAVED.'); eq(await clash(), []);
+    await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight)); await settle(page, 200); eq(await clash(), []);
+  });
   await check('8. keep screen on is labelled in words', async () => {
     const { page } = await app({ seed: { beans: [bag()] }, init: () => { Object.defineProperty(navigator, 'wakeLock', { value: { request: () => Promise.resolve({ release() {}, addEventListener() {} }) } }); } });
     has((await text(page, '#b-wl')).toUpperCase(), 'STAY ON'); has((await page.getAttribute('#b-wl', 'aria-label')).toLowerCase(), 'stay on');

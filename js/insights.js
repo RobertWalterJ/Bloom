@@ -68,7 +68,7 @@
   }
   const tastedSet = b => new Set([...(b.tasted || []), ...Object.entries(b.bagMatch || {}).filter(e => e[1] === 'found').map(e => e[0])]);
 
-  /* ---------- coffee styles: specialty, everyday and the owner's own, each with its own profile and its own scale ---------- */
+  /* ---------- coffee styles: specialty, mass market and the owner's own, each with its own profile and its own scale ---------- */
   /* a cached beanId to style lookup, so one pass over the cups reads the settings once */
   function styleMap(beans, settings) {
     const st = settings || B.db.settings.get(), byId = new Map((beans || []).map(b => [b.id, b])), m = new Map();
@@ -79,7 +79,7 @@
     const sm = styleMap(c.beans, settings), have = new Set(c.rated.map(b => sm(b.beanId)).filter(Boolean));
     return C().styles(settings).filter(s => have.has(s.id));
   }
-  /* the analytics context narrowed to one style, with its own average as the yardstick: everyday coffee is judged against everyday coffee */
+  /* the analytics context narrowed to one style, with its own average as the yardstick: mass-market coffee is judged against mass-market coffee */
   function styleCtx(c, style, settings) {
     if (!style || style === 'all') return c;
     const sm = styleMap(c.beans, settings), beans = c.beans.filter(b => sm(b.id) === style), brews = c.brews.filter(b => sm(b.beanId) === style), rs = rated(brews);
@@ -688,6 +688,7 @@
   const SUB_WORD = { 'Other fruit': 'orchard fruit', 'Sugar-browning': 'caramelized sugar', 'Honey & syrup': 'honey', Acidity: 'bright acids', 'Winey & boozy': 'winey', 'Herbal & woody': 'herbal', Cereal: 'toasty grain', 'Tobacco & smoke': 'tobacco', Tea: 'tea', Nutty: 'nut', Cocoa: 'cocoa' };
   const DEMONYM = { Ethiopia: 'Ethiopian', Kenya: 'Kenyan', Rwanda: 'Rwandan', Burundi: 'Burundian', Uganda: 'Ugandan', Tanzania: 'Tanzanian', 'DR Congo': 'Congolese', Yemen: 'Yemeni', Colombia: 'Colombian', Ecuador: 'Ecuadorian', Peru: 'Peruvian', Bolivia: 'Bolivian', Brazil: 'Brazilian', 'Costa Rica': 'Costa Rican', Panama: 'Panamanian', Guatemala: 'Guatemalan', Honduras: 'Honduran', 'El Salvador': 'Salvadoran', Nicaragua: 'Nicaraguan', Mexico: 'Mexican', Indonesia: 'Indonesian', 'Papua New Guinea': 'Papua New Guinean', India: 'Indian', China: 'Chinese', Thailand: 'Thai' };
   const cups = k => k + (k === 1 ? ' cup' : ' cups'), bagsWord = k => k + (k === 1 ? ' bag' : ' bags');
+  const MASS_ADJ = { 'Nutty & cocoa': 'chocolatey', Sweet: 'caramel-sweet', Roasted: 'roasty', Fruity: 'fruity', Floral: 'floral', Spice: 'spiced', 'Sour & fermented': 'tangy', 'Green & vegetal': 'fresh-tasting' };
   function palate(brews, beans, o) {
     o = o || {}; const rl = real(beans, brews); beans = rl.beans; brews = rl.brews;
     if (o.style && o.style !== 'all') { const sm = styleMap(beans, o.settings); brews = brews.filter(b => sm(b.beanId) === o.style); beans = beans.filter(b => sm(b.id) === o.style); }
@@ -696,7 +697,7 @@
     /* how much to trust it: cups and, just as much, how many different bags they came from (a bag counts once it has 2 cups) */
     const per2 = new Map(); cs.forEach(b => per2.set(b.beanId, (per2.get(b.beanId) || 0) + 1)); const nb2 = [...per2.values()].filter(k => k >= 2).length;
     const conf = n >= 12 && nb2 >= 3 ? 'firm' : n >= 6 && nb2 >= 2 ? 'fair' : 'early';
-    const out = { n, bags: nb, conf, confLabel: conf === 'early' ? 'early read' : conf, need: Math.max(0, min - n), ready: n >= min, strength: null, attrs: [], families: [], subs: [], notes: [], origins: [], processes: [], roasts: [], roasters: [], sentence: '', guide: [], less: '', top: [] };
+    const out = { n, bags: nb, conf, confLabel: conf === 'early' ? 'early read' : conf, need: Math.max(0, min - n), ready: n >= min, strength: null, attrs: [], families: [], subs: [], notes: [], origins: [], processes: [], roasts: [], roasters: [], sentence: '', lookFor: '', guide: [], less: '', top: [] };
     if (!n) return out;
     const rows = cs.map((b, i) => ({ b, w: Math.pow(0.5, (n - 1 - i) / PHALF), r: b.rating, bean: beanOf(b.beanId) }));
     const sorted = rows.map(x => x.r).sort((a, b) => a - b), thr = Math.max(quantile(sorted, 0.6), sorted[sorted.length - 1] >= 4 ? 4 : 0), top = rows.filter(x => x.r >= thr); out.top = top.map(x => x.b.id);
@@ -745,6 +746,8 @@
       const demo = to ? DEMONYM[to.key] : null;
       out.sentence = 'You score ' + (tp ? lc(tp.key) + ' ' : '') + (demo ? demo + ' ' : '') + 'coffees' + (to && !demo ? ' from ' + to.key : '') + (lw.length ? ' with ' + list(lw) + ' notes' : '') + ' highest' + (tr ? ', in ' + lc(rlab(tr.key)) + ' roasts' : '') + (strong ? ', at ' + strong : '') + '.';
     } else if (out.ready && out.strength) out.sentence = 'Your best pour overs sit at ' + strong + '.';
+    /* when every cup here is one style, the profile speaks that style's language */
+    const vm = styleMap(beans, o.settings), voices = new Set(cs.map(b => vm(b.beanId))), voice = voices.size === 1 ? [...voices][0] : '';
     out.topFamily = good(out.families)[0] || null; out.topProcess = tp || null;
     /* WHAT TO LOOK FOR: what to read for on a bag or a menu, each with its n */
     const supp = e => cups(e.n) + (e.bags > 1 ? ', ' + bagsWord(e.bags) : ', one bag so far');
@@ -759,6 +762,24 @@
     const adj = out.attrs.filter(a => ATTR_ADJ[a.key] && a.value >= 3.6 && a.n >= 2).sort((a, b) => b.value - a.value).map(a => ATTR_ADJ[a.key]).slice(0, 3);
     if (adj.length) g.push({ k: 'IN THE CUP', t: cap(list(adj)) + ', going by your top cups.' });
     out.guide = topMean >= 3.5 ? g.slice(0, 5) : [];
+    if (out.ready && topMean >= 3.5 && (voice === 'specialty' || voice === 'everyday')) {
+      const either = a => a.join(' or '), st = out.strength, at = st ? ' (around 1:' + (st.around % 1 ? st.around.toFixed(1) : st.around) + ')' : '';
+      if (voice === 'everyday') {
+        const tops = bagRows.filter(x => topBags.has(x.id)), blends = tops.filter(x => C().isBlend(x.bean)).length * 2 > tops.length;
+        const adj = [tr ? lc(rlab(tr.key)) : '', ...liked.slice(0, 1).map(e => MASS_ADJ[isFam ? e.key : familyOf(e.key).family] || '')].filter(Boolean).join(', ');
+        const brewed = st ? (st.around <= 16 ? ' brewed a little stronger' : st.around >= 17.5 ? ' brewed a little lighter' : ' brewed at a middle strength') + at : '';
+        out.sentence = 'Your mass-market sweet spot: ' + (adj ? adj + ' ' : '') + (blends ? 'blends' : 'coffees') + brewed + '.';
+        const labels = [tr ? "'" + lc(rlab(tr.key)) + " roast'" : '', blends ? "'house blend'" : ''].filter(Boolean), notes = words.slice(0, 2);
+        const parts = [labels.length ? either(labels) : '', notes.length ? 'notes of ' + either(notes) : ''].filter(Boolean);
+        out.lookFor = parts.length ? 'Look for ' + parts.join(' and ') + '.' : '';
+      } else {
+        const bright = out.attrs.some(a => a.key === 'acidity' && a.value >= 3.6) || (out.topFamily && ['Fruity', 'Floral'].includes(out.topFamily.key));
+        const demo = to ? DEMONYM[to.key] : null, what = [tp ? lc(tp.key) : '', demo || ''].filter(Boolean).join(' ');
+        out.sentence = 'Your specialty sweet spot: ' + (bright ? 'bright' + (what ? ', ' : ' ') : '') + (what ? what + ' ' : '') + 'coffees' + (to && !demo ? ' from ' + to.key : '') + (lw.length ? ' with ' + list(lw) + ' notes' : '') + (tr ? ', in ' + lc(rlab(tr.key)) + ' roasts' : '') + (strong ? ', at ' + strong : '') + '.';
+        const parts = [po1.length ? either(po1.slice(0, 2).map(e => e.key)) : '', tp ? 'the ' + lc(tp.key) + ' process' : '', words.length ? 'notes of ' + either(words.slice(0, 2)) : ''].filter(Boolean);
+        out.lookFor = parts.length ? 'On the bag, look for ' + list(parts) + '.' : '';
+      }
+    }
     /* one line for what is less his thing: only with 3 or more cups and a clear gap below his average */
     const bad = [];
     const add = (arr, say) => arr.filter(e => e.n >= 3 && e.lift <= -0.3).forEach(e => bad.push({ lift: e.lift, t: say(e) + ' (' + cups(e.n) + ', averaging ' + r1(e.avg) + ')' }));
@@ -858,7 +879,7 @@
     if (cupsOf(bean.id).length) return null;
     const norm = s => String(s || '').trim().toLowerCase(), others = r.beans.filter(b => b.id !== bean.id && cupsOf(b.id).length);
     const same = (a, b) => norm(a) !== '' && norm(a) === norm(b);
-    /* similar coffees and roast-level priors come from the same style once it has a few cups of its own, so everyday never steers specialty */
+    /* similar coffees and roast-level priors come from the same style once it has a few cups of its own, so mass market never steers specialty */
     const sm = styleMap(r.beans), style = C().styleOf(bean, r.beans), own = all.filter(c => sm(c.beanId) === style).length >= MIN_N;
     const peers = own ? others.filter(b => sm(b.id) === style) : others;
     const origin = b => C().originText(b), month = at => new Date(at).toLocaleDateString('en-CA', { month: 'short' }).replace('.', '');

@@ -6,7 +6,7 @@ const path = require('path');
 module.exports = async L => {
   const { check, assert, eq, has, lacks, app, bean, brew, all, text, count, settle, back, seed, go, reload, iso } = L;
   const spec = (id, o) => bean(Object.assign({ id, name: 'Guji ' + id, roaster: 'Hale Coffee', bagNotes: ['Jasmine', 'Peach'], roastDate: iso(14), weightG: 250, price: 24 }, o));
-  const every = (id, o) => bean(Object.assign({ id, name: 'Tin ' + id, roaster: 'Corner Mart', country: 'Brazil', region: '', process: '', roastLevel: 'dark', bagNotes: ['Dark chocolate'], weightG: 900, price: 18 }, o));
+  const every = (id, o) => bean(Object.assign({ id, name: 'Tin ' + id, roaster: 'Corner Mart', country: 'Brazil', region: '', process: '', roastLevel: 'dark', bagNotes: [], weightG: 900, price: 18 }, o));
   const cups = (beanId, n, o) => Array.from({ length: n }, (_, i) => brew(beanId, Object.assign({ id: beanId + '-' + i, ago: 20 - i, rating: 4.5 }, o)));
   const two = () => ({
     beans: [spec('s1'), spec('s2'), every('e1'), every('e2')],
@@ -17,13 +17,13 @@ module.exports = async L => {
   const onBrew = id => ({ last: { beanId: id, method: 'pourover', brewer: '', ml: 300, ratio: null } });
   const sec = async (page, title) => { await L.unfold(page); const s = page.locator('.isec, .iblock', { has: page.locator('.ibar', { hasText: title }) }); return (await s.count()) ? s.first().innerText() : ''; };
 
-  await check('suggestion: house roasters, price per gram, origin detail and roast', async () => {
+  await check('suggestion: house roasters and origin detail, never price alone', async () => {
     const { page } = await app();
     const r = await page.evaluate(() => [
       { roaster: 'The Hub', roastLevel: 'dark', price: 10, weightG: 900 }, { roaster: 'Corner Mart', price: 14, weightG: 900 }, { roaster: 'Corner Mart', price: 22, weightG: 340 },
       { roaster: 'Corner Mart' }, { roaster: 'X', roastLevel: 'dark', country: 'Brazil' }, { roaster: 'X', country: 'Kenya', process: 'Washed' }, {}
     ].map(b => Bloom.calc.suggestStyle(b, [])));
-    eq(r, ['specialty', 'everyday', 'specialty', 'everyday', 'everyday', 'specialty', 'specialty']);
+    eq(r, ['specialty', 'everyday', 'everyday', 'everyday', 'everyday', 'specialty', 'everyday']);
     eq(await page.evaluate(() => Bloom.calc.suggestStyle({ id: 'n', roaster: 'Corner Mart' }, [{ id: 'a', roaster: 'corner mart', style: 'specialty' }, { id: 'b', roaster: 'Corner Mart', style: 'specialty' }])), 'specialty');
   });
   await check('existing bags are given a style once, without a new edit time', async () => {
@@ -35,8 +35,8 @@ module.exports = async L => {
   });
   await check('two profiles differ and Insights shows both, starting on the style of the bag on Brew', async () => {
     const { page } = await app({ seed: Object.assign(styled(two()), { ls: onBrew('e1') }), hash: '#/insights' });
-    let like = await sec(page, 'WHAT YOU LIKE'); has(like.toUpperCase(), 'RESTS ON 6 RATED EVERYDAY CUPS'); has(like, '1:15'); lacks(like, 'jasmine'); has(await sec(page, 'WHAT TO LOOK FOR'), 'Brazil');
-    has(await text(page, '.perstyle'), 'SPECIALTY 4.5 · EVERYDAY 4.3'); lacks(await sec(page, 'FAVOURITE COFFEE'), 'Guji');
+    let like = await sec(page, 'WHAT YOU LIKE'); has(like.toUpperCase(), 'RESTS ON 6 RATED MASS-MARKET CUPS'); has(like, '1:15'); lacks(like, 'jasmine'); has(await sec(page, 'WHAT TO LOOK FOR'), 'Brazil');
+    has(await text(page, '.perstyle'), 'SPECIALTY 4.5 · MASS MARKET 4.3'); lacks(await sec(page, 'FAVOURITE COFFEE'), 'Guji');
     await page.locator('.styleswitch [data-v=specialty]').first().click(); await settle(page);
     like = await sec(page, 'WHAT YOU LIKE'); has(like.toUpperCase(), 'RATED SPECIALTY CUPS'); has(like, '1:17'); has(await sec(page, 'WHAT TO LOOK FOR'), 'Ethiopia'); lacks(await sec(page, 'LEADERBOARDS'), 'Brazil');
     await page.locator('.styleswitch [data-v=all]').first().click(); await settle(page); has((await sec(page, 'WHAT YOU LIKE')).toUpperCase(), 'RESTS ON 12 RATED CUPS');
@@ -50,7 +50,7 @@ module.exports = async L => {
     const { page } = await app({ seed: Object.assign(d, { ls: onBrew('e3') }) });
     const e = await page.evaluate(() => [Bloom.app.palNow(Bloom.app.state.beans.find(b => b.id === 'e3')).strength.around, Bloom.app.palNow(Bloom.app.state.beans.find(b => b.id === 's3')).strength.around]);
     eq(e, [15.5, 17]); const r = +(await text(page, '#b-ratio')).replace('1:', ''); assert(r < 16.7, 'everyday ratio ' + r);
-    await page.click('#b-card .adj'); has(await text(page, '.sheet'), 'everyday pour overs'); await back(page);
+    await page.click('#b-card .adj'); has(await text(page, '.sheet'), 'mass-market pour overs'); await back(page);
     await seed(page, { ls: onBrew('s3') }); assert(+(await text(page, '#b-ratio')).replace('1:', '') >= 16.7);
   });
   await check('a style with under 3 rated cups falls back to all cups, as an early read', async () => {
@@ -70,15 +70,15 @@ module.exports = async L => {
     has(await text(page, '#set-styles'), 'Decaf'); await go(page, '#/bean/e1'); await L.unfold(page); await page.click('.stylepick [data-style=c-decaf]'); await settle(page);
     eq((await all(page, 'beans')).find(b => b.id === 'e1').style, 'c-decaf');
     await go(page, '#/settings'); await page.click('[data-act=style-del]'); await settle(page);
-    await go(page, '#/bean/e1'); eq(await page.locator('.stylepick [aria-pressed=true]').innerText(), 'Everyday');
+    await go(page, '#/bean/e1'); eq(await page.locator('.stylepick [aria-pressed=true]').innerText(), 'Mass market');
   });
   await check('bag form: the style follows what you type until you tap one', async () => {
     const { page } = await app({ hash: '#/shelf' });
     await page.click('[data-act=add-bag] >> nth=0'); const on = () => page.locator('#f-style [aria-pressed=true]').innerText();
-    eq(await on(), 'Specialty');
-    await L.unfold(page); await page.fill('[data-f=roaster]', 'Corner Mart'); eq(await on(), 'Everyday');
-    await page.fill('[data-f=weightG]', '340'); await page.fill('[data-f=price]', '24'); eq(await on(), 'Specialty');
-    await page.click('#f-style [data-style=everyday]'); await page.fill('[data-f=price]', '30'); eq(await on(), 'Everyday');
+    eq(await on(), 'Mass market');
+    await L.unfold(page); await page.fill('[data-f=roaster]', 'Corner Mart'); await page.fill('[data-f=weightG]', '340'); await page.fill('[data-f=price]', '24'); eq(await on(), 'Mass market');
+    await page.fill('[data-f=region]', 'Huila'); eq(await on(), 'Specialty');
+    await page.click('#f-style [data-style=everyday]'); await page.fill('[data-f=price]', '30'); eq(await on(), 'Mass market');
     await page.fill('[data-f=name]', 'House Blend'); await page.click('.sheet [data-a=save]'); await settle(page, 600);
     eq((await all(page, 'beans'))[0].style, 'everyday');
   });

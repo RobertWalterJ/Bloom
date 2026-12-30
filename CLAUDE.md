@@ -16,7 +16,7 @@ This app shares `https://robertwalterj.github.io/` with all of Robert's other ap
 
 ## Design
 
-`DESIGN.md` is binding (tokens, type, components, copy voice, the section 7 duotone amendment and the mug illustration in section 8). Read it before touching any UI. In short: two tones (cream and ink, inverted in dark) plus one signal red used rarely; flavour families and bag identities are 1-bit patterns (`.pat .pN` in `ui.js`), always with a text label; bag photos are Atkinson-dithered masks stored in the photo record (`dither`, `ditherFull`) and shown in fixed print tones; radius is 4 px; Doto (never below 32 px, always `ROND` 100), Space Grotesk and Space Mono are self-hosted in `fonts/` and precached by `sw.js` (shell cache `bloom-shell-v20`, no Google Fonts).
+`DESIGN.md` is binding (tokens, type, components, copy voice, the section 7 duotone amendment and the mug illustration in section 8). Read it before touching any UI. In short: two tones (cream and ink, inverted in dark) plus one signal red used rarely; flavour families and bag identities are 1-bit patterns (`.pat .pN` in `ui.js`), always with a text label; bag photos are Atkinson-dithered masks stored in the photo record (`dither`, `ditherFull`) and shown in fixed print tones; radius is 4 px; Doto (never below 32 px, always `ROND` 100), Space Grotesk and Space Mono are self-hosted in `fonts/` and precached by `sw.js` (shell cache `bloom-shell-v21`, no Google Fonts).
 
 ## Core loop (owner's priority)
 
@@ -124,3 +124,13 @@ Keep this primary; everything else is optionality that must not crowd the Brew s
 - One decision: `calc.adapt` checks the findings it shows against the resolved recipe and explains any it holds against (`ad.holdNote`, `ad.explain(signal)`); Brew's sheet, the diagnosis and Insights all print that. Evidence pooled across bags says "across your bags".
 - Insights: every section reads the style-scoped set. Only the score, next change, taste map and What you like are open; the rest are rows. The taste map and note counts skip roast and staleness signals (`defectOf`); the map uses cups scored 3 or more. Tossed bags are left off the favourites map; its labels sit by their dot or have a leader line. SVG chart text renders at 11 px or more at 360 wide.
 - Brewing shows elapsed time and the schedule step (`paintClock` in `app.js`, one tick a second while visible). Toasts sit above the primary buttons (`ui.placeToasts`).
+
+## Specialty and Mass market (v21)
+
+- Built-in styles are Specialty and Mass market. Mass market keeps the stored id `everyday` (`db.clean` reads `massmarket` as `everyday`). The split is about how coffee is made and sold, never about who drinks it: copy never says cheap, commercial, lesser, low quality or basic, and neither taste is framed as better. Use `calc.styleAdj` before a noun ("mass-market cups").
+- `calc.suggestStyle` goes by traceability: house roasters (or 2+ specialty bags of a roaster) are Specialty; supermarket and national brands are Mass market; otherwise any of region, producer, station, process, varieties, a roast date or bag notes is Specialty, and none is Mass market. Price only breaks a tie (a country and nothing else).
+- `calc.styleStart` (pour over, mass market): ratio 0.5 stronger, 1 to 2 °C cooler, 2.5 x bloom for 30 s (a very fresh roast date keeps its own bloom); values set in Settings stay; `bloom:stdrecipe` turns it off per bag. `standardBase` uses it, so dial-in works from that base. Brew's line ("Mass-market start: ...") shows only for a bag with no rated cups and no dial-in, starting point or taste line. Its strength nudge comes only from mass-market cups.
+- `insights.palate`: when every cup in the set is one style, `sentence` and `lookFor` use that style's language.
+- `js/reads.js` holds the Learn read with outside links (`#/learn/a/specialty-mass`), the credit line and the "What's the difference?" link (a sheet from the bag form, so typing is kept). Links are checked by URL in `tests/e2e/specs/massmarket.js`; add none unverified. `kb.js` stays untouched.
+
+- Toasts (`ui.placeToasts`) keep clear of the bar, a sheet footer and any `.btn` or bag-page action in view, and move as the page scrolls.

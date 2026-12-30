@@ -495,7 +495,7 @@
         <label class="field"><span>Roast date</span><input type="date" data-f="roastDate" value="${d.roastDate || ''}"></label></div>
       ${chipField('bagNotes', 'Notes on the bag', noteList, 'Add a note, like peach')}
       <div class="field"><span>How the café ground it</span><div class="seg" role="group" aria-label="Grind record">${[['none', 'Whole'], ['numeric', 'Setting'], ['descriptor', 'Describe'], ['shop', 'Ground for']].map(([k, l]) => html`<button type="button" data-sgk="${k}" aria-pressed="${String(kind() === k)}">${l}</button>`)}</div><div id="sg" style="margin-top:12px">${sgBody()}</div></div>
-      <div class="field"><span>Style</span><div class="chips" id="f-style" role="group" aria-label="Coffee style">${styleChips()}</div></div>
+      <div class="field"><span>Style</span><div class="chips" id="f-style" role="group" aria-label="Coffee style">${styleChips()}</div><button type="button" class="tbtn whatstyle" data-a="whatstyle">What’s the difference?</button></div>
       <details class="disc" id="f-more" ${opts && opts.more ? raw('open') : ''}><summary><span class="lbl">MORE DETAILS</span>${icon('down')}</summary>
       <div id="origin-more">${originMore()}</div>
       <label class="field"><span>Opened</span><input type="date" data-f="openedDate" value="${d.openedDate || ''}"></label>
@@ -524,7 +524,7 @@
       list.forEach(v => { if (v && !d[key].some(x => x.toLowerCase() === v.toLowerCase())) d[key].push(v); });
       drawChips(key);
     };
-    const drawChips = key => set($('#ch-' + key, s.el), html`${(d[key] || []).map(v => html`<button type="button" class="chip on" data-rm="${key}|${v}" aria-label="Remove ${v}">${v} ×</button>`)}`);
+    const drawChips = key => { set($('#ch-' + key, s.el), html`${(d[key] || []).map(v => html`<button type="button" class="chip on" data-rm="${key}|${v}" aria-label="Remove ${v}">${v} ×</button>`)}`); if (!styled) paintStyle(); };
 
     s.el.addEventListener('click', async e => {
       const t = e.target.closest('button'); if (!t) return;
@@ -532,6 +532,7 @@
       if (t.dataset.rmc) { d.components.splice(+t.dataset.rmc, 1); redrawOrigin(); return; }
       if (t.dataset.a === 'addc') { if (d.components.length < 5) { d.components.push(blank()); redrawOrigin(); } return; }
       if (t.dataset.a === 'cam') $('#f-cam', s.el).click(); else if (t.dataset.a === 'gal') $('#f-gal', s.el).click();
+      else if (t.dataset.a === 'whatstyle') B.reads.openSheet();
       else if (t.dataset.style) { d.style = t.dataset.style; styled = true; paintStyle(); }
       else if (t.dataset.roaster) { d.roaster = t.dataset.roaster; $('[data-f=roaster]', s.el).value = d.roaster; paintStyle(); }
       else if (t.dataset.rm) { const [k, v] = t.dataset.rm.split('|'); d[k] = d[k].filter(x => x !== v); drawChips(k); }

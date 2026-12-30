@@ -27,7 +27,8 @@ module.exports = async L => {
     const cups = [cup(1, 3, { tempC: 96, issues: ['bitter'] }), cup(2, 2, { tempC: 94, issues: ['bitter'], variant: 'adjusted', adjustments: [{ k: 'temp', v: 94, d: -2 }] }), cup(3, 2.5, { tempC: 96, issues: ['bitter'] })];
     const r = (await run(cups)).r; assert(!r.changes.some(c => c[0] === 'temp' && /Drop/.test(c[2])), JSON.stringify(r.changes));
     assert(r.changes.filter(c => c[1] === 'primary').length <= 1);
-    const close = (await run([cup(1, 3.5, { tempC: 94, issues: ['sour'] })])).r; eq(close.temp, 97, 'light roast base 96, one degree when close');
+    const first = (await run([cup(1, 3.5, { tempC: 94, issues: ['sour'] })])).r; eq([first.changes[0][0], first.temp], ['pours', null], 'contact before temperature');
+    const close = (await run([cup(1, 3, { tempC: 94, issues: ['sour'] }), cup(2, 3.5, { tempC: 94, issues: ['sour'], variant: 'adjusted', adjustments: [{ k: 'pours', v: 4, bloomS: 50, swirl: 'standard' }] })])).r; eq(close.temp, 97, 'light roast base 96, one degree when close and pours already moved');
   });
   await check('A then B then A settles on the better-scored recipe', async () => {
     const r = (await run([cup(1, 3, { tempC: 94 }), cup(2, 3.5, { tempC: 98 }), cup(3, 2.5, { tempC: 94 })])).r;

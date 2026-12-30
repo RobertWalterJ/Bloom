@@ -39,6 +39,7 @@
       o.name = text(o.name, 200);
       each(o, 'roaster country region producer station process boughtFrom beanName', v => text(v, 200));
       each(o, 'roastLevel roastDate openedDate', v => text(v, 40));
+      if (o.style !== undefined && !(typeof o.style === 'string' && /^[a-z0-9-]{1,32}$/.test(o.style))) delete o.style;
       each(o, 'notes', v => text(v, 20000)); each(o, 'nextBagNote endNote', v => text(v, 2000));
       each(o, 'price weightG altitudeM createdAt updatedAt endedAt', numOrNull);
       each(o, 'price weightG', v => (v < 0 ? null : v));
@@ -64,6 +65,9 @@
       if (!o.at) o.at = o.updatedAt || Date.now();
       const r = numOrNull(o.rating); o.rating = r != null && r > 0 && r <= 5 ? r : null;
       o.tasted = texts(o.tasted, 60, 200); o.issues = texts(o.issues, 40, 60);
+      /* just-about-right answers: -1 too little, 0 just right, 1 too much; anything else is dropped */
+      if (o.jar !== undefined) { const j = {}; if (isObj(o.jar)) ['strength', 'acidity', 'bitterness'].forEach(k => { if ([-1, 0, 1].includes(o.jar[k])) j[k] = o.jar[k]; }); if (Object.keys(j).length) o.jar = j; else delete o.jar; }
+      if (o.tastedCool !== undefined && o.tastedCool !== true) delete o.tastedCool;
       o.attrs = isObj(o.attrs) ? o.attrs : {}; Object.keys(o.attrs).forEach(k => { const v = numOrNull(o.attrs[k]); if (v == null) delete o.attrs[k]; else o.attrs[k] = v; });
       o.bagMatch = isObj(o.bagMatch) ? o.bagMatch : {}; Object.keys(o.bagMatch).forEach(k => { if (!['found', 'faint', 'missed'].includes(o.bagMatch[k])) delete o.bagMatch[k]; });
       o.grind = cleanGrind(o.grind);
@@ -95,6 +99,8 @@
     const o = Object.assign({}, s);
     each(o, 'volumeMode defaultMethod defaultGrinder units', v => text(v, 200)); each(o, 'updatedAt', v => clampTime(numOrNull(v) || 0));
     if (o.roasters !== undefined) o.roasters = (Array.isArray(o.roasters) ? o.roasters : []).filter(isObj).slice(0, 100).map(r => ({ name: text(r.name, 200), city: text(r.city, 200) })).filter(r => r.name);
+    if (o.styles !== undefined) o.styles = (Array.isArray(o.styles) ? o.styles : []).filter(isObj).map(x => ({ id: text(x.id, 32), name: text(x.name, 24).trim() }))
+      .filter((x, i, a) => /^[a-z0-9-]{1,32}$/.test(x.id) && !['specialty', 'everyday', 'all'].includes(x.id) && x.name && a.findIndex(y => y.id === x.id) === i).slice(0, 4);
     if (o.grinders !== undefined) o.grinders = (Array.isArray(o.grinders) ? o.grinders : []).filter(isObj).slice(0, 30).map(g => ({ name: text(g.name, 200), min: numOrNull(g.min) || 0, max: numOrNull(g.max) || 0, unit: text(g.unit, 20) || 'setting' }));
     if (o.methods !== undefined) { const m = {}; if (isObj(o.methods)) ['pourover', 'frenchpress', 'aeropress'].forEach(k => { if (isObj(o.methods[k])) { const within = (v, lo, hi) => (v == null ? null : Math.min(hi, Math.max(lo, v))); m[k] = { ratio: within(numOrNull(o.methods[k].ratio), 13, 19), tempC: within(numOrNull(o.methods[k].tempC), 80, 100) }; } }); o.methods = m; }
     return o;
@@ -365,7 +371,7 @@
     delete f.updatedAt; delete f.id;
     const keepMine = stored && !(from.updatedAt > mine.updatedAt);
     const out = keepMine ? {} : Object.assign({}, f);
-    ['roasters', 'grinders'].forEach(k => {
+    ['roasters', 'grinders', 'styles'].forEach(k => {
       if (!f[k]) return;
       const have = stored && mine[k] ? mine[k] : [];
       const names = new Set(have.map(x => x.name.toLowerCase()));

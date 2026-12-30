@@ -97,8 +97,15 @@
       br.tasted = next; await db.put('brews', br);
     }
   }
+  /* every bag gets a style once. Saved through db so sync carries it; updatedAt is kept, so this never overwrites a newer edit made elsewhere */
+  async function migrateStyles() {
+    for (const b of state.beans) {
+      if (b.sample || b.style) continue;
+      try { b.style = C().suggestStyle(b, state.beans); await db.put('beans', b, { keep: true }); } catch (e) { /* one odd bag never stops the app */ }
+    }
+  }
   async function load() { [state.beans, state.brews] = await Promise.all([db.all('beans'), db.all('brews')]); state.settings = db.settings.get();
-    for (const m of [migrateBlends, migrateNotes]) { try { await m(); } catch (e) { console.warn('migration skipped', e); } }
+    for (const m of [migrateBlends, migrateNotes, migrateStyles]) { try { await m(); } catch (e) { console.warn('migration skipped', e); } }
   }
   A.migrateNotes = migrateNotes;
 
@@ -163,12 +170,15 @@
   const stdOn = id => !!(db.ls.get('stdrecipe', {}) || {})[id];
   const setStd = (id, on) => { const m = db.ls.get('stdrecipe', {}) || {}; if (on) m[id] = 1; else delete m[id]; db.ls.set('stdrecipe', m); };
   /* the palate (what he scores highest) is cached until a cup or bag changes; it drives the strength suggestion and the bag tag */
-  let palKey = '', palVal = null;
+  let palKey = '', palMap = new Map();
   const palOn = () => state.settings.usePalate !== false;
-  function palNow() {
-    const key = state.brews.length + '|' + state.beans.length + '|' + state.brews.reduce((m, b) => Math.max(m, b.updatedAt || b.at || 0), 0) + '|' + state.beans.reduce((m, b) => Math.max(m, b.updatedAt || 0), 0);
-    if (key !== palKey || !palVal) { palKey = key; palVal = I().palate(state.brews, state.beans, {}); }
-    return palVal;
+  /* one profile per style: the one for a bag's style, falling back to all cups while that style is thin */
+  function palNow(bean) {
+    const style = bean ? C().styleOf(bean, state.beans, state.settings) : '';
+    const key = state.brews.length + '|' + state.beans.length + '|' + (state.settings.updatedAt || 0) + '|' + state.brews.reduce((m, b) => Math.max(m, b.updatedAt || b.at || 0), 0) + '|' + state.beans.reduce((m, b) => Math.max(m, b.updatedAt || 0), 0) + '|' + state.beans.map(b => b.style || '').join();
+    if (key !== palKey) { palKey = key; palMap = new Map(); }
+    if (!palMap.has(style)) palMap.set(style, I().styleProfile(state.brews, state.beans, bean, state.settings));
+    return palMap.get(style);
   }
   /* per bag, per device: switch the palate nudge off for one bag */
   const palOffMap = () => db.ls.get('palateoff', {}) || {};
@@ -205,7 +215,7 @@
     /* a bag with no rated cups yet starts at your usual strength, a little (never more than 0.7), always shown and explained */
     const hist = bean && state.brews.some(b => b.beanId === bean.id && b.method === method && b.rating != null && !b.pending);
     if (method === 'pourover' && !st && draft.ratio == null && palOn() && !hist && !palOffFor(bean && bean.id)) {
-      const pal = palNow();
+      const pal = palNow(bean);
       if (pal.ready && pal.strength) {
         const d = Math.max(-0.7, Math.min(0.7, Math.round((pal.strength.around - stdRatio) * 10) / 10));
         if (Math.abs(d) >= 0.2) { pn = { from: stdRatio, to: Math.round((stdRatio + d) * 10) / 10, pref: pal.strength.around, n: pal.strength.n, band: pal.strength.band }; ratio = pn.to; sol = C().solve({ method, ml: draft.ml, mode, ratio }); }
@@ -247,7 +257,7 @@
   A.dismissPending = id => { if (!flags()[id] && state.brews.some(b => b.id === id && b.pending)) flag(id, 1); };
   A.openQuick = (b, o) => B.rate.openQuick(b, o);
   A.currentBean = () => currentBean();
-  A.palNow = () => palNow(); A.palOn = () => palOn();
+  A.palNow = bean => palNow(bean); A.palOn = () => palOn();
   /* the follow-up opens by itself once, when the brew should have drained: on open, on coming back, or while the screen is still on */
   function maybePrompt() {
     if (document.querySelector('.sheet') || document.visibilityState === 'hidden') return;
@@ -360,8 +370,7 @@
   /* the one active bag that best fits the palate gets a small tag and a reason on tap or long-press; the list order never changes */
   function suitsBag() {
     if (!palOn()) return null;
-    const pal = palNow(); if (!pal.ready) return null;
-    let best = null; active().forEach(b => { const f = pal.fit(b); if (f && f.score >= 0.2 && f.why && (!best || f.score > best.f.score)) best = { bean: b, f }; });
+    let best = null; active().forEach(b => { const pal = palNow(b), f = pal.ready && pal.fit(b); if (f && f.score >= 0.2 && f.why && (!best || f.score > best.f.score)) best = { bean: b, f }; });
     return best;
   }
   function openPicker() {
@@ -425,10 +434,11 @@
   }
   /* the strength a new bag starts at, and the way back to the standard ratio */
   function openPalateSheet() {
-    const p = plan(), pn = p.palate, bean = p.bean, pal = palNow(); if (!pn) return;
+    const p = plan(), pn = p.palate, bean = p.bean, pal = palNow(bean); if (!pn) return;
+    const styled = pal.style && I().ratedStyles(I().ctx(state.beans, state.brews), state.settings).some(x => x.id !== pal.style), sname = styled ? C().styleName(pal.style, state.settings).toLowerCase() : '';
     const name = bean ? bean.name.replace(/\s*\(.*\)\s*$/, '') : 'the house recipe';
     const s = sheet({ title: 'Your usual strength', cls: 'short', body: html`<p class="lead">${name} has no rated cups yet, so it starts at ${fmtR(pn.to)} instead of the standard ${fmtR(pn.from)}.</p>
-      <div class="lbl sub">WHY</div><p class="prose-p">Your top-scoring pour overs sit around ${fmtR(pn.pref)}${pn.band && pn.band[0] !== pn.band[1] ? ', between ' + fmtR(pn.band[0]) + ' and ' + fmtR(pn.band[1]) : ''} (${pn.n} cups). The ratio moves toward that, never more than 0.7 either way, until this bag has cups of its own.</p>
+      <div class="lbl sub">WHY</div>${sname && pal.fallback ? html`<p class="small muted">Not enough ${sname} cups yet, so this uses all your cups. Treat it as an early read.</p>` : ''}<p class="prose-p">Your top-scoring ${sname && !pal.fallback ? sname + ' ' : ''}pour overs sit around ${fmtR(pn.pref)}${pn.band && pn.band[0] !== pn.band[1] ? ', between ' + fmtR(pn.band[0]) + ' and ' + fmtR(pn.band[1]) : ''} (${pn.n} cups). The ratio moves toward that, never more than 0.7 either way, until this bag has cups of its own.</p>
       ${pal.sentence ? html`<p class="small muted">${pal.sentence}</p>` : ''}<p class="note-line">${C().RULES.palate.text}</p>`, footer: html`<button class="btn" data-pal="off">Use the standard ratio</button><button class="btn primary" data-close>Done</button>` });
     s.el.addEventListener('click', e => { if (e.target.closest('[data-pal]')) { setPalOff(bean && bean.id, true); haptic(6); s.close(); setTimeout(brewOut, 0); toast('Standard ratio for this bag.'); } });
   }
@@ -569,7 +579,7 @@
       ${(() => { const d = I().bagDial(bean, state.brews); return d ? html`<div class="dialsec"><div class="lbl">DIAL-IN ${dialDots(d)}</div><p class="data">${I().dialLine(d)}</p></div>` : ''; })()}
       ${(bean.bagNotes || []).length ? html`<div class="chips" aria-label="Bag notes">${bean.bagNotes.map(n => html`<span class="chip f static"><i class="${U.pat(U.notePat(n))}"></i>${n}</span>`)}</div>` : ''}
       ${bean.nextBagNote ? html`<section class="sec nbn"><div class="lbl">NEXT BAG</div><p class="prose-p">${bean.nextBagNote}</p><button class="tbtn" data-act="bean-edit" data-v="${bean.id}">Edit note</button></section>` : ''}
-      <section class="sec"><div class="lbl">PROFILE</div><div class="kvs">${facts.map(f => kvRow(f[0], f[1]))}</div></section>
+      <section class="sec"><div class="lbl">PROFILE</div><div class="chips stylepick" role="group" aria-label="Coffee style">${C().styles(state.settings).map(x => html`<button class="chip" data-act="bean-style" data-v="${bean.id}" data-style="${x.id}" aria-pressed="${pr(C().styleOf(bean, state.beans, state.settings) === x.id)}">${x.name}</button>`)}</div><div class="kvs">${facts.map(f => kvRow(f[0], f[1]))}</div></section>
       ${b ? html`<section class="sec"><div class="lbl">BEST CUP SO FAR</div><div class="best"><div class="best-h">${U.ratingDots(b.rating)}<span class="doto-s">${b.rating}</span><span class="lbl">${mLabel(b.method)} · ${U.shortDate(b.at)}</span></div>
         <div class="data">${b.doseG} G → ${b.waterG} G · 1:${r1(b.ratio)} · ${b.tempC} °C${(b.timing.totalS) ? ' · ' + C().fmtTime(b.timing.totalS) : ''}${b.timing.bloomS ? ' · BLOOM ' + b.timing.bloomS + ' S' : ''}</div>
         ${bg ? html`<p class="small muted">${bg.source === 'home' && bg.setting != null ? bg.setting + ' on ' + bg.grinder : (bg.descriptor || 'Setting ' + bg.setting)}</p>` : ''}</div></section>` : ''}
@@ -590,6 +600,7 @@
     'bean-note': el => B.openRoasterNote(beanOf(el.dataset.v)),
     'brew-this': el => { draft.beanId = el.dataset.v; draft.ratio = null; saveDraft(); location.hash = '#/'; },
     'bean-fav': async el => { const b = beanOf(el.dataset.v); b.favourite = !b.favourite; b.updatedAt = Date.now(); await db.put('beans', b); A.rerender(); },
+    'bean-style': async el => { const b = beanOf(el.dataset.v); if (b.style === el.dataset.style) return; b.style = el.dataset.style; delete b.sample; await db.put('beans', b); haptic(6); A.rerender(); },
     'bean-finish': el => A.endBag(el.dataset.v, 'finished'),
     'bean-toss': el => A.tossSheet(el.dataset.v),
     'bean-back': el => A.endBag(el.dataset.v, 'active'),
@@ -739,6 +750,9 @@
         <p class="small muted">Leave a temperature blank to let the bag's roast level set it. Roast level also nudges the ratio.</p></section>
       <section class="sec tight"><div class="lbl">YOUR ROASTERS</div>${s.roasters.map((r, i) => html`<div class="setrow"><span><b>${r.name}</b><span class="small muted">${r.city}</span></span><button class="iconbtn" data-act="roaster-del" data-v="${i}" aria-label="Remove ${r.name}">${icon('close')}</button></div>`)}
         <div class="grid2 addrow"><input type="text" id="rs-name" placeholder="Roaster" aria-label="Roaster name"><input type="text" id="rs-city" placeholder="City" aria-label="City"></div><button class="btn block" data-act="roaster-add">Add roaster</button></section>
+      <section class="sec tight" id="set-styles"><div class="lbl">COFFEE STYLES</div><p class="small muted">Each style keeps its own taste profile. Specialty and Everyday are always there.</p>
+        ${(s.styles || []).map(x => html`<div class="setrow"><span><b>${x.name}</b></span><button class="iconbtn" data-act="style-del" data-v="${x.id}" aria-label="Remove style ${x.name}">${icon('close')}</button></div>`)}
+        ${(s.styles || []).length < 4 ? html`<div class="grid2 addrow"><input type="text" id="st-name" maxlength="24" autocomplete="off" placeholder="Decaf, work…" aria-label="New style name"><button class="btn" data-act="style-add">Add style</button></div>` : ''}</section>
       <section class="sec tight"><details class="disc"><summary><span class="lbl">HOME GRINDER · OPTIONAL</span>${icon('down')}</summary>
         <p class="small muted">Bloom assumes the café grinds your beans. If you ever grind at home, pick your grinder and it will turn suggestions into clicks.</p>
         <label class="field"><span>Default grinder</span><select data-set="defaultGrinder">${s.grinders.map(g => html`<option ${g.name === s.defaultGrinder ? raw('selected') : ''}>${g.name}</option>`)}</select></label>
@@ -769,6 +783,13 @@
     'set-mode': el => { db.settings.set({ volumeMode: el.dataset.v }); state.settings = db.settings.get(); A.rerender(); },
     'roaster-add': () => { const n = $('#rs-name').value.trim(); if (!n) return; state.settings.roasters.push({ name: n, city: $('#rs-city').value.trim() }); db.settings.set({ roasters: state.settings.roasters }); A.rerender(); },
     'roaster-del': el => { state.settings.roasters.splice(+el.dataset.v, 1); db.settings.set({ roasters: state.settings.roasters }); A.rerender(); },
+    'style-add': () => {
+      const n = $('#st-name').value.trim().slice(0, 24); if (!n) return;
+      const list = (state.settings.styles || []).slice(), id = 'c-' + (n.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || db.uid().slice(0, 8)).slice(0, 28);
+      if (C().styles(state.settings).some(x => x.id === id || x.name.toLowerCase() === n.toLowerCase())) { toast('That style is already there.'); return; }
+      list.push({ id, name: n }); db.settings.set({ styles: list }); state.settings = db.settings.get(); A.rerender();
+    },
+    'style-del': el => { db.settings.set({ styles: (state.settings.styles || []).filter(x => x.id !== el.dataset.v) }); state.settings = db.settings.get(); A.rerender(); },
     'grinder-add': () => { state.settings.grinders.push({ name: 'My grinder', min: 1, max: 40, unit: 'setting' }); db.settings.set({ grinders: state.settings.grinders }); A.rerender(); },
     install: async () => {
       if (!installEvt) { installSheet(); return; }

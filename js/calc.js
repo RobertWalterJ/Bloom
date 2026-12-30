@@ -35,6 +35,31 @@
     return Math.round((new Date(t.getFullYear(), t.getMonth(), t.getDate()) - a) / 864e5);
   };
 
+  /* ---------- coffee styles ----------
+     A bag is specialty, everyday or one of the owner's own styles, so that two kinds of coffee never share one taste profile.
+     The suggestion reads what is on the bag; the owner's own choice (bean.style) always wins. */
+  const STYLE_BASE = [{ id: 'specialty', name: 'Specialty' }, { id: 'everyday', name: 'Everyday' }];
+  const HOUSE_ROASTERS = /^\s*(the\s+hub\b|hub\b|detour\b|hale\b|ethica\b)/i;
+  const EVERYDAY_PER_100G = 4.5;
+  function styles(settings) {
+    const s = settings || (B.db && B.db.settings.get()) || {};
+    return STYLE_BASE.concat((s.styles || []).filter(x => x && x.id && x.name)).slice(0, 6);
+  }
+  function suggestStyle(bean, beans) {
+    if (!bean) return 'specialty';
+    const low = v => String(v || '').trim().toLowerCase(), r = low(bean.roaster);
+    if (HOUSE_ROASTERS.test(r)) return 'specialty';
+    if (r && (beans || []).filter(b => b.id !== bean.id && b.style === 'specialty' && low(b.roaster) === r).length >= 2) return 'specialty';
+    const price = +bean.price, g = +bean.weightG;
+    if (price > 0 && g > 0) return price / g * 100 < EVERYDAY_PER_100G ? 'everyday' : 'specialty';
+    const os = origins(bean), any = k => os.some(o => low(o[k]) !== '');
+    if (any('producer') || any('station') || (any('country') && any('process'))) return 'specialty';
+    if (bean.roastLevel === 'dark' || bean.roastLevel === 'medium-dark') return 'everyday';
+    return r && !any('country') && !any('process') ? 'everyday' : 'specialty';
+  }
+  const styleOf = (bean, beans, settings) => (!bean ? null : bean.style && styles(settings).some(x => x.id === bean.style) ? bean.style : suggestStyle(bean, beans));
+  const styleName = (id, settings) => (styles(settings).find(x => x.id === id) || { name: id || '' }).name;
+
   /* grinders */
   const grinderByName = (name, grinders) => (grinders || []).find(g => g.name === name) || null;
   const clicksToIndex = (g, s) => clamp(1 + 9 * (s - g.min) / (g.max - g.min), 1, 10);
@@ -339,7 +364,7 @@
       : { k: 'pours', v, bloomS, swirl, rule: 'gentler', label: '2 gentle pours', say: 'Pour in two steps: bloom, then one slow, centred pour. No final swirl.', why: 'Less agitation keeps fines from packing the filter, and the grind is fixed, so this is the lever you control.' });
   /* advice never leaves 85 to 98 °C, and never moves against the direction asked for: if the range leaves no room, d is 0 and the lever is dropped */
   const mkTemp = (d, base, why) => { let to = clamp(base.tempC + d, 85, 98); if (d > 0 ? to <= base.tempC : to >= base.tempC) to = base.tempC; const dd = to - base.tempC;
-    return { k: 'temp', v: to, d: dd, rule: dd < 0 ? 'cooler' : 'hotter', label: to + ' °C', say: (dd < 0 ? 'Drop the water to ' : 'Raise the water to ') + to + ' °C.', why: why || (dd < 0 ? 'Cooler water pulls less bitterness and harshness, which a slow, strong cup usually has.' : 'Sour with nothing over-extracted means under-extraction. Hotter water pulls more, so try it before the grind.') }; };
+    return { k: 'temp', v: to, d: dd, rule: dd < 0 ? 'cooler' : 'hotter', label: to + ' °C', say: (dd < 0 ? 'Drop the water to ' : 'Raise the water to ') + to + ' °C.', why: why || (dd < 0 ? 'The pour and ratio changes come first. A degree or two cooler then takes a little more edge off.' : 'The pour and ratio changes come first. A degree or two hotter then pulls a little more.') }; };
   const mkRatio = (d, base) => { let to = clamp(round(base.ratio + d, 1), 13, 19); if (d > 0 ? to <= base.ratio : to >= base.ratio) to = base.ratio; const dd = round(to - base.ratio, 1);
     return { k: 'ratio', v: to, d: dd, rule: 'ratio', label: '1:' + to.toFixed(1), say: 'Try 1:' + to.toFixed(1) + (dd > 0 ? ' for a lighter cup.' : ' for a stronger cup.'), why: 'Strength is a ratio choice. This changes it without touching extraction.' }; };
   /* a bloom multiple of the dose, 2.5 to 4. The grams come from bloomWater() on the brew itself, so this says the multiple, not a weight. */
@@ -352,10 +377,11 @@
 
   /* the rules behind each kind of change, in plain words, for the Why sheet */
   const RULES = {
-    longer: { title: 'Sour and thin means more contact', text: 'Sour, thin and a quick drawdown usually mean the water did not pull enough out. Under-extraction is fixed with more contact: more, smaller pours, hotter water, or a finer grind. Your grind is set at the café, so the pours and the temperature are your levers.' },
-    shorter: { title: 'Bitter and dry means less contact', text: 'Bitter, drying and a long drawdown usually mean too much was pulled out. Cooler water, fewer and gentler pours, and no final swirl all ease off. The grind is the café\'s call, so ask for a step coarser next bag.' },
-    hotter: { title: 'Hotter water pulls more', text: 'When the sour cups were the cooler ones, a few degrees more heat is the smallest change that adds extraction without touching anything else.' },
-    cooler: { title: 'Cooler water pulls less', text: 'When the bitter or harsh cups were the hotter ones, a few degrees less heat takes the edge off without changing the pour.' },
+    longer: { title: 'Sour and thin means more contact', text: 'Sour, thin and a quick drawdown usually mean the water did not pull enough out. Under-extraction is fixed with more contact: more, smaller pours, a longer bloom, or a finer grind. Your grind is set at the café, so the pours and bloom are your first levers. Research from the UC Davis Coffee Center found that strength and extraction drive flavour, and that brew temperature had no appreciable effect once those were held equal, so temperature comes last.' },
+    shorter: { title: 'Bitter and dry means less contact', text: 'Bitter, drying and a long drawdown usually mean too much was pulled out. Fewer and gentler pours and no final swirl ease off first. The grind is the café\'s call, so ask for a step coarser next bag.' },
+    hotter: { title: 'Temperature is the smaller lever', text: 'UC Davis Coffee Center research found that strength and extraction drive flavour, while brew temperature had no appreciable effect at the same strength and extraction. Temperature moves only when your own cups point to it or the other levers are used up, and then by 1 or 2 °C.' },
+    cooler: { title: 'Temperature is the smaller lever', text: 'UC Davis Coffee Center research found that strength and extraction drive flavour, while brew temperature had no appreciable effect at the same strength and extraction. Temperature moves only when your own cups point to it or the other levers are used up, and then by 1 or 2 °C.' },
+    jar: { title: 'Your answer sets the strength', text: 'Too strong or too weak is the clearest thing a cup can tell you about strength, and strength is set by the ratio. It moves before anything else, and before any guess from the numbers. Strength and extraction drive flavour far more than brew temperature.' },
     gentler: { title: 'Gentler pours keep fines in place', text: 'Slow, low, centred pours stir up fewer fines, so the bed drains evenly and the filter clogs less. A big brew still needs two pours so the cone never overfills.' },
     even: { title: 'Sour and bitter together means uneven', text: 'When a cup is sour and bitter at once, some grounds were over-extracted while others were barely touched. Tasters also mix the two up, so do not chase either one. Fix evenness first: wet every ground in the bloom, swirl, and use fewer, gentler pours. Leave the temperature alone until the cups stop doing both.' },
     ratio: { title: 'Strength is a ratio choice', text: 'Strong or weak is about how much coffee is in the water, not how well it was extracted. Changing the ratio changes strength and leaves extraction nearly alone, so it is the clean fix for a cup that tastes balanced but too intense or too faint.' },
@@ -401,37 +427,50 @@
         case 'gentler': add(mkPours(big ? 3 : 2, 45, 'none'), sg); break;
         case 'even': add(mkPours(big ? 3 : 2, 45, 'gentle'), sg); add(mkBloom(Math.max(3.5, (p.bloom && p.bloom.lastMult) || 0), 'Uneven extraction often starts with a bloom that missed part of the bed. A bigger bloom and a firm swirl wet every ground.'), sg); break;
         case 'ratio': if (!base.ratioLocked) add(mkRatio(sg.d, base), sg); break;
-        case 'tempTo': { const d = clamp(Math.round(sg.v) - base.tempC, -4, 4); if (d) add(mkTemp(d, base, 'Cups near ' + Math.round(sg.v) + ' °C scored higher than the others.'), sg); break; }
+        case 'tempTo': { const d = clamp(Math.round(sg.v) - base.tempC, -2, 2); if (d) add(mkTemp(d, base, 'Cups near ' + Math.round(sg.v) + ' °C scored higher than the others.'), sg); break; }
         case 'bloom': if ((sg.v || BLOOM_DEFAULT) !== BLOOM_DEFAULT || sg.s) add(mkBloom(sg.v || BLOOM_DEFAULT, undefined, { bloomS: sg.s }), sg); break;
         default: break;
       }
     });
-    return out;
+    /* a temperature change the evidence did not point at itself goes behind every other lever */
+    const later = l => (l.k === 'temp' && !['hotter', 'cooler', 'tempTo'].includes(l.rule) ? 1 : 0);
+    return out.sort((a, b) => later(a) - later(b));
   }
   function leverList(p, base, bean) {
-    const t = p.taste, out = [], over = (t.bitter ? 1 : 0) + (t.strong ? 1 : 0) + (t.verdict === 'over' || t.verdict === 'uneven' ? 1 : 0), light = bean && (bean.roastLevel === 'light' || bean.roastLevel === 'medium-light');
+    const t = p.taste, out = [], over = (t.bitter ? 1 : 0) + (t.strong ? 1 : 0) + (t.flat ? 1 : 0) + (t.verdict === 'over' || t.verdict === 'uneven' ? 1 : 0), light = bean && (bean.roastLevel === 'light' || bean.roastLevel === 'medium-light');
     const bl = bloomLever(p, bean), dry = bl && (p.bloom.dry || p.bloom.gassy), ev = evLevers(p, base, bean), age = bean && bean.roastDate ? daysBetween(bean.roastDate, Date.now()) : null, oldFlat = p.bloom && p.bloom.flat && !dry && age != null && age > 30;
+    /* "too strong" or "too weak" in his own words is direct evidence about the ratio, so it goes first */
+    const said = !base.ratioLocked && t.jarStrength ? mkRatio(t.jarStrength > 0 ? 0.8 : -0.7, base) : null;
+    if (said) { said.rule = 'jar'; said.why = 'You said the last cup was too ' + (t.jarStrength > 0 ? 'strong' : 'weak') + '. Strength is set by the ratio, so that moves first.'; }
+    const first = said && said.d ? [said] : [];
     /* a bloom report with nothing else wrong is one change on its own */
-    if (bl && p.bloom.reported && p.flow === 'ok' && !t.sour && !t.bitter && !t.strong && !t.weak && !oldFlat) return [bl];
-    if (ev && ev.length) { const rest = ev.filter(l => l.k !== 'bloom' || !bl); return (bl ? [bl] : []).concat(rest); }
+    if (!first.length && bl && p.bloom.reported && p.flow === 'ok' && !t.sour && !t.bitter && !t.flat && !t.strong && !t.weak && !oldFlat) return [bl];
+    const once = list => list.filter((l, i) => list.findIndex(o => o.k === l.k) === i);
+    if (ev && ev.length) { const rest = ev.filter(l => l.k !== 'bloom' || !bl); return once(first.concat(bl ? [bl] : [], rest)); }
+    out.push(...first);
     if (oldFlat) { out.push({ k: 'fresh', advice: true, rule: 'flat', label: 'freshness', say: 'This bag is ' + age + ' days off roast and losing freshness, so a flat bloom is expected.', why: 'Coffee loses its gas as it ages. Use it up soon, and brew a little hotter to make up for it.' }); if (t.sour) { const l = mkTemp(2, base, 'A flat bloom on old coffee with a sour cup means too little got out, so hotter water comes first.'); if (l.d) out.unshift(l); } }
     if (bl && dry) out.push(bl);
+    /* contact and agitation come before temperature: flow first, then what he tasted */
+    const gentle = () => mkPours(base.waterG > 400 ? 3 : 2, 45, 'none');
     if (p.flow === 'slow') {
       if (!p.fixed) out.push({ k: 'grind', advice: true, label: 'grind', say: 'Grind a notch coarser.', why: 'It ran slow, and you set the grind yourself.' });
-      out.push(mkPours(base.waterG > 400 ? 3 : 2, 45, 'none'));
+      out.push(gentle());
     } else if (p.flow === 'fast') out.push(mkPours(4, 50, 'standard'));
     else if (t.uneven) out.push(mkPours(base.waterG > 400 ? 3 : 2, 45, 'gentle'));
+    else if (t.sour && !over) out.push(mkPours(4, 50, 'standard'));
+    else if (!t.sour && (t.bitter || t.flat)) out.push(gentle());
     if (bl && !dry) out.push(bl);
+    if (!base.ratioLocked && !first.length && (t.strong || t.weak)) { const l = mkRatio(t.strong ? 0.8 : -0.7, base); if (l.d) out.push(l); }
+    /* a slow cup with the bed covered: the smallest bloom that still wets every ground, with a firm swirl (a smaller bloom can reduce clogging) */
+    if (p.flow === 'slow' && !bl && p.bloom && !p.bloom.dryRecent && !p.bloom.dry && !p.bloom.flat) out.push(mkBloom(2.5));
+    /* temperature last, 1 or 2 degrees */
     let d = 0, why = '';
     if (t.sour && t.bitter && p.flow === 'ok') d = 0;
-    else if (over) { d = -(over >= 2 ? 2 : 1); why = 'Cooler water pulls less bitterness and harshness' + (p.flow === 'slow' ? ', and a slow cup has the water in contact longer than it needs.' : '.'); }
+    else if (over) { d = -(over >= 2 ? 2 : 1); why = 'The pour and ratio changes come first. A degree or two cooler then pulls a little less.'; }
     else if (p.flow === 'fast') { d = t.sour ? 2 : 1; why = 'A fast drawdown with a fixed grind means less contact, so make up some of it with heat.'; }
     else if (t.sour) d = light ? 2 : 1;
     if (d) { const l = mkTemp(d, base, why || undefined); if (l.d) out.push(l); }
-    if (!base.ratioLocked && (t.strong || t.weak)) { const l = mkRatio(t.strong ? 0.8 : -0.7, base); if (l.d) out.push(l); }
-    /* a slow cup with the bed covered: the smallest bloom that still wets every ground, with a firm swirl (a smaller bloom can reduce clogging) */
-    if (p.flow === 'slow' && !bl && p.bloom && !p.bloom.dryRecent && !p.bloom.dry && !p.bloom.flat) out.push(mkBloom(2.5));
-    return out.filter((l, i) => out.findIndex(o => o.k === l.k) === i);
+    return once(out);
   }
   /* "Next bag: ask the café for ...", when the café's grind limited what the recipe could fix */
   function nextBagNote(p, bean, brewer) {
@@ -577,7 +616,7 @@
   }
 
   B.calc = { origins, isBlend, originText, regionText, parseBlend, beanGrind, n, round, clamp, fmtTime, parseTime, daysBetween, grinderByName, clicksToIndex, indexToClicks, stepClicks, nearestDescriptor, descriptorIndex, shopIndex, shopKey,
-    bloomWater, bloomText, bloomPrior, RULES, changeKey, cupRecipe, recipeText, recipeOpts, shopName,
+    bloomWater, bloomText, bloomPrior, styles, suggestStyle, styleOf, styleName, RULES, changeKey, cupRecipe, recipeText, recipeOpts, shopName,
     normGrind, askStep, shopText, isCafe, ratioFor, tempFor, retained, solve, recipe, schedule, targetTotal, freshness, suggestGrind,
     hasNoteSep, splitNotes, noteCanon, standardBase, adapt, nextBagNote, leverNoun };
 })();

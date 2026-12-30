@@ -68,6 +68,49 @@
   }
   const tastedSet = b => new Set([...(b.tasted || []), ...Object.entries(b.bagMatch || {}).filter(e => e[1] === 'found').map(e => e[0])]);
 
+  /* ---------- coffee styles: specialty, everyday and the owner's own, each with its own profile and its own scale ---------- */
+  /* a cached beanId to style lookup, so one pass over the cups reads the settings once */
+  function styleMap(beans, settings) {
+    const st = settings || B.db.settings.get(), byId = new Map((beans || []).map(b => [b.id, b])), m = new Map();
+    return id => { if (!m.has(id)) { const b = byId.get(id); m.set(id, b ? C().styleOf(b, beans, st) : null); } return m.get(id); };
+  }
+  /* the styles that have at least one rated cup, in the order the owner sees them */
+  function ratedStyles(c, settings) {
+    const sm = styleMap(c.beans, settings), have = new Set(c.rated.map(b => sm(b.beanId)).filter(Boolean));
+    return C().styles(settings).filter(s => have.has(s.id));
+  }
+  /* the analytics context narrowed to one style, with its own average as the yardstick: everyday coffee is judged against everyday coffee */
+  function styleCtx(c, style, settings) {
+    if (!style || style === 'all') return c;
+    const sm = styleMap(c.beans, settings), beans = c.beans.filter(b => sm(b.id) === style), brews = c.brews.filter(b => sm(b.beanId) === style), rs = rated(brews);
+    return { beans, brews, rated: rs, sample: c.sample, bean: c.bean, prior: mean(rs.map(b => b.rating)) || 3.5 };
+  }
+  /* the profile Brew uses for one bag: its own style's, or everything when that style has under 3 rated cups (and says so).
+     With a single style in the notebook this is exactly the all-cups profile. */
+  function styleProfile(brews, beans, bean, settings) {
+    const all = palate(brews, beans, {});
+    if (!bean) return all;
+    const r = real(beans, brews), style = C().styleOf(bean, r.beans, settings), sm = styleMap(r.beans, settings);
+    const cs = r.brews.filter(b => b.rating != null && !b.pending && sm(b.beanId)), mine = cs.filter(b => sm(b.beanId) === style).length;
+    if (mine === cs.length) return Object.assign(all, { style });
+    if (mine < MIN_N) return Object.assign(all, { style, fallback: true, conf: 'early', confLabel: 'early read' });
+    return Object.assign(palate(brews, beans, { style, settings, min: MIN_N }), { style });
+  }
+  /* penalty analysis of the just-about-right answers: how far the average score drops when a thing is not just right.
+     Needs 3 cups marked that way and 3 marked just right. One line per attribute, the costlier direction. */
+  const PENALTY = [['strength', 'Too strong', 'Too weak'], ['acidity', 'Too sharp', 'Too flat'], ['bitterness', 'Too bitter', 'Too little bitterness']];
+  function penalties(cups) {
+    const out = [];
+    PENALTY.forEach(([key, over, under]) => {
+      const of = v => cups.filter(b => b.rating != null && b.jar && b.jar[key] === v).map(b => b.rating), right = of(0);
+      if (right.length < MIN_N) return;
+      const worst = [[1, over], [-1, under]].map(([v, label]) => { const g = of(v); return g.length >= MIN_N ? { key, dir: v, label, n: g.length, right: right.length, cost: mean(right) - mean(g) } : null; })
+        .filter(x => x && x.cost >= 0.25).sort((a, b) => b.cost - a.cost)[0];
+      if (worst) out.push(Object.assign(worst, { line: worst.label + ' costs you about ' + worst.cost.toFixed(1) + ' points (' + worst.n + ' cups, against ' + worst.right + ' just right)' }));
+    });
+    return out.sort((a, b) => b.cost - a.cost);
+  }
+
   /* ---------- overview, favourites, notes ---------- */
   function overview(c) {
     const day = at => { const d = new Date(at); return d.getFullYear() * 400 + d.getMonth() * 32 + d.getDate(); };
@@ -199,15 +242,18 @@
       return { id, label: it.label, count, note };
     }).sort((a, b) => b.count - a.count);
   }
+  const delicate = note => /fruit|floral|berr|citrus|stone|flower/i.test(familyOf(note).family + ' ' + familyOf(note).sub);
   function noteAccuracy(c) {
-    const tally = (keyFn) => { const m = new Map(); c.rated.forEach(b => Object.entries(b.bagMatch || {}).forEach(([note, r]) => { [].concat(keyFn(b, note) || []).forEach(k => { const e = m.get(k) || { key: k, found: 0, n: 0 }; e.n++; if (r === 'found') e.found++; else if (r === 'faint') e.found += 0.5; m.set(k, e); }); })); return [...m.values()].map(e => Object.assign(e, { pct: Math.round(100 * e.found / e.n) })).sort((a, b) => b.pct - a.pct); };
+    /* once any cup says it was tasted as it cooled, a delicate note missed in a cup tasted only hot counts half: it may simply not have shown yet */
+    const cools = c.rated.some(b => b.tastedCool), hot = new Set();
+    const tally = (keyFn) => { const m = new Map(); c.rated.forEach(b => Object.entries(b.bagMatch || {}).forEach(([note, r]) => { const soft = cools && !b.tastedCool && r === 'missed' && delicate(note); if (soft) hot.add(b.id + note); [].concat(keyFn(b, note) || []).forEach(k => { const e = m.get(k) || { key: k, found: 0, n: 0, w: 0 }; e.n++; e.w += soft ? 0.5 : 1; if (r === 'found') e.found++; else if (r === 'faint') e.found += 0.5; m.set(k, e); }); })); return [...m.values()].map(e => Object.assign(e, { pct: Math.round(100 * e.found / e.w) })).sort((a, b) => b.pct - a.pct); };
     const byRoaster = tally(b => (c.bean(b.beanId) || {}).roaster), byMethod = tally(b => b.method);
     const overall = tally(() => 'all')[0];
     const cell = tally((b, note) => b.method + '|' + familyOf(note).family);
     const sentences = [];
     cell.filter(e => e.n >= 3).forEach(e => { const [m, fam] = e.key.split('|'); const fv = tally((b, note) => familyOf(note).family === fam && 'x').find(x => x.n); if (fv && fv.n >= 5 && Math.abs(e.pct - fv.pct) >= 20) sentences.push(mLabel(m) + ' finds ' + (e.pct < fv.pct ? 'fewer ' : 'more ') + lc(fam) + ' notes (' + e.pct + '% vs ' + fv.pct + '% overall).'); });
     const judgedCups = c.rated.filter(b => Object.keys(b.bagMatch || {}).length).length;
-    return { overall, byRoaster, byMethod, sentences: sentences.slice(0, 3), judgedCups };
+    return { overall, byRoaster, byMethod, sentences: sentences.slice(0, 3), judgedCups, hotMissed: hot.size };
   }
   /* ---------- roast and freshness signals ----------
      Tasted notes that are not on the bag can point at the coffee, not the brew: stale (papery, cardboard, flat), roasty (ashy, smoky, burnt, rubbery)
@@ -252,9 +298,9 @@
 
   /* ---------- discovery ---------- */
   const firstSentence = s => (String(s || '').match(/^.*?[.!?](\s|$)/) || [s || ''])[0].trim();
-  function discovery(c, pal) {
+  function discovery(c, pal, own) {
     const tried = new Set(c.beans.flatMap(b => C().origins(b).map(o => o.country))), triedP = new Set(c.beans.flatMap(b => C().origins(b).map(o => lc(o.process || ''))));
-    const out = [], origins = KB().origins, top = leaders.origins(c).filter(x => !x.thin).slice(0, 2), use = !!(pal && pal.ready);
+    const out = [], origins = KB().origins, top = leaders.origins(own || c).filter(x => !x.thin).slice(0, 2), use = !!(pal && pal.ready);
     top.forEach(t => ((origins[t.key] || {}).neighbours || []).forEach(nb => {
       if (!tried.has(nb) && origins[nb] && !out.some(o => o.name === nb)) out.push({ type: 'origin', name: nb, nb: true, reason: 'A neighbour of ' + t.key + ', which you rate ' + r1(t.mean) + '★. ' + firstSentence(origins[nb].primer), ask: 'Ask for ' + nb + ' lots' + (origins[nb].profile ? ' with ' + list(origins[nb].profile.slice(0, 3)).toLowerCase() : '') + '.' });
     }));
@@ -316,8 +362,14 @@
       if (t < tg[0] * 0.9) { add('under', 1, 'The ' + (brew.method === 'frenchpress' ? 'steep' : 'brew') + ' took ' + C().fmtTime(t) + ', shorter than the ' + span + ' target.', 'short time ' + C().fmtTime(t) + ' vs ' + span + ' target'); timeDir = -1; }
       else if (t > tg[1] * 1.1) { add('over', 1, 'The ' + (brew.method === 'frenchpress' ? 'steep' : 'brew') + ' took ' + C().fmtTime(t) + ', longer than the ' + span + ' target.', 'long time ' + C().fmtTime(t) + ' vs ' + span + ' target'); timeDir = 1; }
     }
-    if (ratio > 18.5) add('strength', 2, '1:' + r1(ratio) + ' is on the weak side. The recipe, not the extraction, is thinning the cup.', 'weak ratio');
-    else if (ratio && ratio < 14.5) add('strength', 2, '1:' + r1(ratio) + ' is on the strong side. Strength is a ratio choice, not an extraction fault.', 'strong ratio');
+    /* just-about-right answers are the owner's own reading, so they outrank anything inferred from the numbers */
+    const jar = brew.jar || {};
+    if (jar.strength) add('strength', 2.5, 'You said it was too ' + (jar.strength > 0 ? 'strong' : 'weak') + '.', 'too ' + (jar.strength > 0 ? 'strong' : 'weak'));
+    else if (jar.strength !== 0 && ratio > 18.5) add('strength', 2, '1:' + r1(ratio) + ' is on the weak side. The recipe, not the extraction, is thinning the cup.', 'weak ratio');
+    else if (jar.strength !== 0 && ratio && ratio < 14.5) add('strength', 2, '1:' + r1(ratio) + ' is on the strong side. Strength is a ratio choice, not an extraction fault.', 'strong ratio');
+    if (jar.acidity === 1) add('under', 2, 'You said it was too sharp, which usually means under-extraction.', 'too sharp');
+    else if (jar.acidity === -1) add('over', 1.5, 'You said it was too flat, which can mean the water pulled too much.', 'too flat');
+    if (jar.bitterness === 1) add('over', 2, 'You said it was too bitter, which usually means over-extraction.', 'too bitter');
     if (days != null && days >= 0) {
       if (days < 5) add('fresh', 1.5, 'Only ' + days + ' days off roast. Gas still in the beans blocks even extraction.', days + ' days off roast');
       else if (days > 45) add('fresh', light ? 2 : 1, days + ' days off roast is past the best, and ' + (light ? 'light roasts fade fast.' : 'aromatics are fading.'), days + ' days off roast');
@@ -357,17 +409,17 @@
     if (verdict === 'under') {
       headline = 'This cup looks under-extracted. The water did not pull enough sweetness out of the coffee.';
       const longer = fp ? 'Steep a minute longer, to ' + C().fmtTime((t || 600) + 60) + '.' : ap ? 'Steep 30 seconds longer before you press.' : 'Pour a little slower and swirl once after the bloom, so the water stays in contact longer.';
-      next = order([hotter, longer], grindLine(grindDir || -1));
+      next = order([longer, hotter], grindLine(grindDir || -1));
     } else if (verdict === 'over') {
       headline = 'This cup looks over-extracted. Bitterness is covering the delicate notes.';
       const shorter = fp ? 'Shorten the steep by a minute, to ' + C().fmtTime(Math.max(180, (t || 600) - 60)) + '.' : ap ? 'Press 30 seconds sooner.' : 'Pour a little faster and skip the final swirl.';
-      next = order([cooler, shorter], grindLine(grindDir || 1));
+      next = order([shorter, cooler], grindLine(grindDir || 1));
     } else if (verdict === 'uneven') {
       headline = 'Uneven extraction. Part of the coffee was pulled hard while another part was barely touched.';
       next = order([brew.method === 'pourover' ? 'Pour in slow, even circles and give the bed a gentle swirl after the last pour.' : fp ? 'Stir the crust gently, skim, and let it settle before you plunge.' : 'Stir for ten seconds, then press at a steady pace.',
         'Rinse the filter and level the bed before you start.'], flow ? grindLine(flow) : null);
     } else if (verdict === 'strength') {
-      const weak = ratio > 16.7, nr = r1(weak ? Math.max(15, ratio - 1.5) : Math.min(17, ratio + 1.5));
+      const weak = jar.strength ? jar.strength < 0 : ratio > 16.7, nr = r1(jar.strength ? C().clamp(ratio + (weak ? -0.8 : 0.8), 13, 19) : weak ? Math.max(15, ratio - 1.5) : Math.min(17, ratio + 1.5));
       headline = 'This is about strength, not extraction. The recipe made the cup ' + (weak ? 'weaker' : 'stronger') + ' than you wanted.';
       next = ['Try 1:' + nr + (water ? ': ' + r1(water / nr) + ' g coffee for ' + water + ' g water.' : '.'), 'Keep the time the same so you can see the ratio change on its own.'];
     } else if (verdict === 'fresh') {
@@ -376,10 +428,10 @@
       next = order([young ? 'Rest the bag a few more days, or bloom 45 to 60 seconds and swirl to release gas.' : 'Use it up soon and brew a little hotter to wake it up.'], flow ? grindLine(flow) : null);
     } else if (verdict === 'balanced') {
       headline = 'A balanced cup. Whatever you did here, keep it.';
-      next = ['Save this recipe as your house version.', flow ? grindLine(flow) : null, 'To explore, change just one thing next time, such as water temperature.'].filter(Boolean);
+      next = ['Save this recipe as your house version.', flow ? grindLine(flow) : null, 'To explore, change just one thing next time, such as the ratio.'].filter(Boolean);
     } else {
       headline = 'No clear extraction signal here, so the recipe is not the obvious suspect.';
-      next = ['Taste it again as it cools. Flavours open up between 50 and 60 °C.', 'Then change one thing, starting with water temperature or pour speed.'];
+      next = ['Taste it again as it cools. Flavours open up between 50 and 60 °C.', 'Then change one thing, starting with the ratio or pour speed.'];
     }
 
     /* bag notes versus the cup */
@@ -389,11 +441,11 @@
     if (notes.length && (found.length + faint.length + missed.length)) {
       let text = 'You found ' + found.length + ' of ' + notes.length + ' notes' + (faint.length ? ' (' + faint.length + ' faint)' : '') + '.';
       if (missed.length) {
-        const delicate = missed.some(n => /fruit|floral|berr|citrus|stone|flower/i.test(familyOf(n).family + ' ' + familyOf(n).sub));
+        const fine = missed.some(delicate), cool = fine && !brew.tastedCool ? ' Delicate notes often show only as the cup cools, so taste it cooler before ruling them out.' : '';
         const miss = 'Missing ' + list(missed.map(lc)) + ' ';
-        if (verdict === 'under') text += ' ' + miss + 'is consistent with under-extraction' + (evidence.length ? ': ' + list(evidence) + '. ' : '. ') + 'Under-extraction mutes sweetness' + (delicate ? ' and fruit.' : '.');
-        else if (verdict === 'over') text += ' ' + miss + 'fits over-extraction' + (evidence.length ? ' (' + list(evidence) + ')' : '') + ': bitterness masks delicate notes.';
-        else text += ' Nothing here points to extraction, so ' + list(missed.map(lc)) + (missed.length > 1 ? ' may be' : ' may be') + ' down to freshness' + (days != null ? ' (' + days + ' days off roast)' : '') + ', your water or palate calibration. Notes are a roaster’s shorthand, not a promise; try tasting it as it cools.';
+        if (verdict === 'under') text += ' ' + miss + 'is consistent with under-extraction' + (evidence.length ? ': ' + list(evidence) + '. ' : '. ') + 'Under-extraction mutes sweetness' + (fine ? ' and fruit.' : '.') + cool;
+        else if (verdict === 'over') text += ' ' + miss + 'fits over-extraction' + (evidence.length ? ' (' + list(evidence) + ')' : '') + ': bitterness masks delicate notes.' + cool;
+        else text += ' Nothing here points to extraction, so ' + list(missed.map(lc)) + (missed.length > 1 ? ' may be' : ' may be') + ' down to freshness' + (days != null ? ' (' + days + ' days off roast)' : '') + ', your water or palate calibration. Notes are a roaster’s shorthand, not a promise' + (brew.tastedCool ? '.' : '; try tasting it as it cools.');
       } else if (faint.length) text += ' The faint ones often open up as the cup cools.';
       else if (verdict === 'balanced') text += ' That is the recipe doing its job.';
       bagNotes = { found, faint, missed, text };
@@ -410,6 +462,8 @@
     let y = (16.7 - ratio) / 3.2;
     if (iss.includes('weak')) y = Math.min(y - 0.3, -0.45);
     if (iss.includes('strong')) y = Math.max(y + 0.3, 0.45);
+    const js = (brew.jar || {}).strength;
+    if (js === -1) y = Math.min(y, -0.45); else if (js === 1) y = Math.max(y, 0.45);
     if (a.body) y += (a.body - 3) * 0.06;
     const clip = v => Math.max(-0.92, Math.min(0.92, v));
     return { x: clip(x), y: clip(y), uneven: dx ? dx.verdict === 'uneven' || sc.uneven >= 2 : false };
@@ -477,7 +531,13 @@
     return { time: total(b), temp: b.tempC > 0 ? +b.tempC : null, ratio: b.ratio || (dose > 0 && water > 0 ? water / dose : null), bloom: cupMult(b), bloomS: (pp && pp.bloomS) || (b.timing && b.timing.bloomS >= 10 && b.timing.bloomS <= 180 ? b.timing.bloomS : null), pours: (pp && pp.pours) || 3, days: d != null && d >= 0 ? d : null,
       roast: ri >= 0 ? ri : null, grind: b.grind && b.grind.index != null && Number.isFinite(+b.grind.index) ? +b.grind.index : null, batch: water > 0 ? water : null };
   }
-  const tagsOf = b => { const s = new Set(b.issues || []); if (b.attrs && b.attrs.bitterness >= 4) s.add('bitter'); return s; };
+  const tagsOf = b => {
+    const s = new Set(b.issues || []), j = b.jar || {};
+    if (j.bitterness === 1 || (j.bitterness == null && b.attrs && b.attrs.bitterness >= 4)) s.add('bitter');
+    if (j.acidity === 1) s.add('sour');
+    if (j.strength === 1) { s.add('strong'); s.delete('weak'); } else if (j.strength === -1) { s.add('weak'); s.delete('strong'); }
+    return s;
+  };
   const wsum = a => a.reduce((s, x) => s + x.w, 0);
   const wmean = (a, f) => { const w = wsum(a); return w ? a.reduce((s, x) => s + f(x) * x.w, 0) / w : null; };
   /* weighted chance that a random A beats a random B (ties count half) */
@@ -587,12 +647,14 @@
   function evidence(brews, o) {
     o = o || {}; const method = o.method || 'pourover', beans = o.beans || (B.app && B.app.state && B.app.state.beans) || [], beanOf = id => beans.find(x => x.id === id);
     const all = (brews || []).filter(b => b.rating != null && !b.pending && b.method === method).sort((a, b) => a.at - b.at), bag = o.beanId ? all.filter(b => b.beanId === o.beanId) : [];
-    const out = { method, beanId: o.beanId || null, n: all.length, nBag: bag.length, findings: [], top: [], signals: [], conflict: null, use: false, line: '', next: '', scope: 'none', splitFlag: false };
-    if (all.length < 4) return out;
-    const fb = bag.length >= 6 ? analyse(bag, 'bag', beanOf) : [], fa = analyse(all, 'all', beanOf), key = f => f.kind + f.varKey + (f.tag || '');
+    /* across bags, cups of the same style are the better evidence once there are enough of them to compare */
+    const sm = styleMap(beans), style = o.beanId ? sm(o.beanId) : null, same = style ? all.filter(b => sm(b.beanId) === style) : [], pool = same.length >= 6 ? same : all;
+    const out = { method, beanId: o.beanId || null, n: pool.length, nBag: bag.length, findings: [], top: [], signals: [], conflict: null, use: false, line: '', next: '', scope: 'none', splitFlag: false };
+    if (pool.length < 4) return out;
+    const fb = bag.length >= 6 ? analyse(bag, 'bag', beanOf) : [], fa = analyse(pool, 'all', beanOf), key = f => f.kind + f.varKey + (f.tag || '');
     out.findings = fb.concat(fa.filter(f => !fb.some(g => key(g) === key(f)))).sort((a, b) => b.rank - a.rank);
     out.top = out.findings.slice(0, 3); out.scope = fb.length ? 'bag' : fa.length ? 'all' : 'none';
-    const last = (bag.length ? bag : all)[(bag.length ? bag : all).length - 1], lv = cupVars(last, beanOf(last.beanId)), lt = tagsOf(last), recent = (bag.length >= 4 ? bag : all).slice(-8);
+    const last = (bag.length ? bag : pool)[(bag.length ? bag : pool).length - 1], lv = cupVars(last, beanOf(last.beanId)), lt = tagsOf(last), recent = (bag.length >= 4 ? bag : pool).slice(-8);
     /* sour and bitter in the same cups: uneven extraction, and tasters often mix the two up, so evenness comes first */
     const both = b => { const t = tagsOf(b); return t.has('sour') && (t.has('bitter') || t.has('astringent')); }, nBoth = recent.filter(both).length;
     if (nBoth >= 2 || (both(last) && recent.length >= 4)) out.conflict = { n: nBoth, of: recent.length };
@@ -625,11 +687,13 @@
   const cups = k => k + (k === 1 ? ' cup' : ' cups'), bagsWord = k => k + (k === 1 ? ' bag' : ' bags');
   function palate(brews, beans, o) {
     o = o || {}; const rl = real(beans, brews); beans = rl.beans; brews = rl.brews;
+    if (o.style && o.style !== 'all') { const sm = styleMap(beans, o.settings); brews = brews.filter(b => sm(b.beanId) === o.style); beans = beans.filter(b => sm(b.id) === o.style); }
+    const min = o.min || 4;
     const beanOf = id => (beans || []).find(b => b.id === id), cs = (brews || []).filter(b => b.rating != null && !b.pending && (!o.method || b.method === o.method)).sort((a, b) => a.at - b.at), n = cs.length, nb = new Set(cs.map(b => b.beanId)).size;
     /* how much to trust it: cups and, just as much, how many different bags they came from (a bag counts once it has 2 cups) */
     const per2 = new Map(); cs.forEach(b => per2.set(b.beanId, (per2.get(b.beanId) || 0) + 1)); const nb2 = [...per2.values()].filter(k => k >= 2).length;
     const conf = n >= 12 && nb2 >= 3 ? 'firm' : n >= 6 && nb2 >= 2 ? 'fair' : 'early';
-    const out = { n, bags: nb, conf, confLabel: conf === 'early' ? 'early read' : conf, need: Math.max(0, 4 - n), ready: n >= 4, strength: null, attrs: [], families: [], subs: [], notes: [], origins: [], processes: [], roasts: [], roasters: [], sentence: '', guide: [], less: '', top: [] };
+    const out = { n, bags: nb, conf, confLabel: conf === 'early' ? 'early read' : conf, need: Math.max(0, min - n), ready: n >= min, strength: null, attrs: [], families: [], subs: [], notes: [], origins: [], processes: [], roasts: [], roasters: [], sentence: '', guide: [], less: '', top: [] };
     if (!n) return out;
     const rows = cs.map((b, i) => ({ b, w: Math.pow(0.5, (n - 1 - i) / PHALF), r: b.rating, bean: beanOf(b.beanId) }));
     const sorted = rows.map(x => x.r).sort((a, b) => a - b), thr = Math.max(quantile(sorted, 0.6), sorted[sorted.length - 1] >= 4 ? 4 : 0), top = rows.filter(x => x.r >= thr); out.top = top.map(x => x.b.id);
@@ -695,7 +759,7 @@
     /* one line for what is less his thing: only with 3 or more cups and a clear gap below his average */
     const bad = [];
     const add = (arr, say) => arr.filter(e => e.n >= 3 && e.lift <= -0.3).forEach(e => bad.push({ lift: e.lift, t: say(e) + ' (' + cups(e.n) + ', averaging ' + r1(e.avg) + ')' }));
-    add(out.processes, e => lc(e.key) + ' process coffees'); add(out.origins, e => 'coffees from ' + e.key); add(out.roasts, e => lc(rlab(e.key)) + ' roasts'); add(out.roasters, e => e.key);
+    add(out.processes, e => lc(e.key) + ' process coffees'); add(out.origins, e => 'coffees from ' + e.key); add(out.roasts, e => lc(rlab(e.key)) + ' roasts'); /* never the roaster: who sold it says nothing about taste (it has its one line in the buying guide) */
     if (bad.length) out.less = 'Less your thing: ' + bad.sort((a, b) => a.lift - b.lift)[0].t + '.';
     /* how well a bag suits this preference: the average lift of what is known about it (its notes' families, process, origin, roast) */
     out.fit = bean => {
@@ -791,6 +855,9 @@
     if (cupsOf(bean.id).length) return null;
     const norm = s => String(s || '').trim().toLowerCase(), others = r.beans.filter(b => b.id !== bean.id && cupsOf(b.id).length);
     const same = (a, b) => norm(a) !== '' && norm(a) === norm(b);
+    /* similar coffees and roast-level priors come from the same style once it has a few cups of its own, so everyday never steers specialty */
+    const sm = styleMap(r.beans), style = C().styleOf(bean, r.beans), own = all.filter(c => sm(c.beanId) === style).length >= MIN_N;
+    const peers = own ? others.filter(b => sm(b.id) === style) : others;
     const origin = b => C().originText(b), month = at => new Date(at).toLocaleDateString('en-CA', { month: 'short' }).replace('.', '');
     /* (a) the same coffee, bought again */
     const again = others.filter(b => same(b.roaster, bean.roaster) && (same(b.name, bean.name) || (same(origin(b), origin(bean)) && same(b.process, bean.process))))
@@ -801,7 +868,7 @@
       return { kind: 'same', line: 'Starting from ' + what + ' (' + month(again.cup.at) + ')', why: 'You have brewed this coffee before, so it starts where you left it.', recipe: recipeOf(again.cup), n: again.n, bags: 1 };
     }
     /* (b) similar coffees from his own history, at least 2 rated cups each */
-    const like = others.filter(b => cupsOf(b.id).length >= 2 && bean.roastLevel && b.roastLevel === bean.roastLevel && (same(b.roaster, bean.roaster) || (same(origin(b), origin(bean)) && same(b.process, bean.process))));
+    const like = peers.filter(b => cupsOf(b.id).length >= 2 && bean.roastLevel && b.roastLevel === bean.roastLevel && (same(b.roaster, bean.roaster) || (same(origin(b), origin(bean)) && same(b.process, bean.process))));
     const picks = like.map(b => cupsOf(b.id).reduce((a, c) => (c.rating >= a.rating ? c : a))).filter(c => c.rating >= 3);
     if (picks.length) {
       const rs = picks.map(recipeOf), sw = sum(picks.map(c => c.rating)), avg = k => { const v = rs.map((x, i) => [x[k], picks[i].rating]).filter(x => x[0]); return v.length ? sum(v.map(x => x[0] * x[1])) / sum(v.map(x => x[1])) : null; };
@@ -812,7 +879,7 @@
         n: sum(like.map(b => cupsOf(b.id).length)), bags: picks.length };
     }
     /* (c) what his best cups at this roast level share */
-    const band = bean.roastLevel && roastBands(r.beans, r.brews)[bean.roastLevel];
+    const band = bean.roastLevel && roastBands(own ? r.beans.filter(b => sm(b.id) === style) : r.beans, r.brews)[bean.roastLevel];
     if (band) return { kind: 'roast', line: 'Starting from your ' + ROAST_NAME(bean.roastLevel) + ' roast cups (' + band.bags + ' bags)', why: 'The middle of the recipes behind your best ' + ROAST_NAME(bean.roastLevel) + ' roast cups.',
       recipe: { ratio: r1(band.ratio ? band.ratio.mid : 16.7), tempC: band.temp ? Math.round(band.temp.mid) : null, bloomMult: band.bloom ? Math.round(band.bloom.mid * 4) / 4 : null, pours: 3, bloomS: null, swirl: '' }, n: band.cups, bags: band.bags };
     return null;
@@ -849,7 +916,9 @@
     const dial = dialState(cups, closer);
     const last = cups[cups.length - 1], lt = total(last), ts = cups.map(total).filter(Boolean).sort((a, b) => a - b), dx = diagnose(last, bean, {});
     const is = last.issues || [], lab = id => lc((KB().issues.find(i => i.id === id) || { label: id }).label), isFlow = id => SLOWI.includes(id) || id === 'fast-drawdown';
-    const taste = { verdict: dx.verdict, verdictLabel: dx.verdictLabel, sour: is.includes('sour') || dx.verdict === 'under', bitter: is.includes('bitter') || is.includes('astringent'), strong: is.includes('strong'), weak: is.includes('weak'),
+    const jar = last.jar || {}, js = jar.strength != null;
+    const taste = { verdict: dx.verdict, verdictLabel: dx.verdictLabel, sour: jar.acidity === 1 || is.includes('sour') || (dx.verdict === 'under' && jar.acidity !== 0), bitter: jar.bitterness === 1 || is.includes('bitter') || is.includes('astringent'),
+      flat: jar.acidity === -1, jarStrength: jar.strength || 0, strong: js ? jar.strength === 1 : is.includes('strong'), weak: js ? jar.strength === -1 : is.includes('weak'),
       uneven: dx.verdict === 'uneven' || is.some(i => ['channeling', 'uneven-bed', 'silty'].includes(i)) };
     const best = cups.reduce((a, b) => (b.rating >= a.rating ? b : a));
     const lastLine = 'Last cup: ' + [lt ? C().fmtTime(lt) : '', is.filter(isFlow).map(lab).join(', '), is.filter(i => !isFlow(i)).map(lab).join(' + '), last.rating].filter(Boolean).join(', ');
@@ -892,5 +961,5 @@
     return out;
   }
 
-  B.insights = { dialState, dialLine, bagDial, roastBands, startFrom, bagCoffee, real, defectOf, roastSignals, roastCheck, dialSteps, recipeKey, tossLine, MIN_N, mean, r1, quantile, shrink, canon, familyOf, noteLabel, parseNotes, flowOf, bagProfile, bagAdvice, nextAdvice, evidence, cupVars, ctx, overview, favourites, topNotes, leaders, sweetSpots, freshnessCurve, issueStats, noteAccuracy, palate, discovery, bestRecipe, statsFor, hasOrigin, hasProcess, beanStats, diagnose, roasterNote, mapPoint, tastedSet, list, lc, mLabel, total };
+  B.insights = { styleMap, ratedStyles, styleCtx, styleProfile, penalties, dialState, dialLine, bagDial, roastBands, startFrom, bagCoffee, real, defectOf, roastSignals, roastCheck, dialSteps, recipeKey, tossLine, MIN_N, mean, r1, quantile, shrink, canon, familyOf, noteLabel, parseNotes, flowOf, bagProfile, bagAdvice, nextAdvice, evidence, cupVars, ctx, overview, favourites, topNotes, leaders, sweetSpots, freshnessCurve, issueStats, noteAccuracy, palate, discovery, bestRecipe, statsFor, hasOrigin, hasProcess, beanStats, diagnose, roasterNote, mapPoint, tastedSet, list, lc, mLabel, total };
 })();

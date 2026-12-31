@@ -31,13 +31,15 @@ jobs:
           path: |
             ~/.cache/pip
             ~/.cache/huggingface
-          key: tts-${{ runner.os }}-kokoro-v1
+          key: tts-${{ runner.os }}-kokoro-v2
       - name: Install tools
         run: |
           sudo apt-get update
           sudo apt-get install -y espeak-ng ffmpeg
-          pip install torch --index-url https://download.pytorch.org/whl/cpu
-          pip install "kokoro>=0.9.2" soundfile
+          pip install "torch==2.6.0" --index-url https://download.pytorch.org/whl/cpu  # torch 2.16 removed torch.jit.script, which spaCy still calls
+          echo "torch==2.6.0" > /tmp/pins.txt
+          pip install -c /tmp/pins.txt "kokoro==0.9.4" "misaki[en]==0.9.4" soundfile
+          python -c "import torch; print('torch', torch.__version__); assert hasattr(torch.jit, 'script')"
       - name: Extract the text
         run: node scripts/tts/extract.mjs
       - name: Record

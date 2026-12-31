@@ -53,7 +53,7 @@ module.exports = async L => {
       { roaster: 'Tim Hortons', country: 'Colombia', region: 'Huila' }, { roaster: 'Folgers', roastDate: d }, { roaster: "President's Choice", bagNotes: ['Cocoa'] },
       { roaster: 'Corner Mart', country: 'Brazil' }, { roaster: 'Corner Mart', country: 'Kenya', price: 30, weightG: 340 }
     ].map(b => Bloom.calc.suggestStyle(b, []) === 'specialty' ? 'S' : 'M').join(''), iso(5));
-    eq(r, 'SSSSSSSSMMSMMMMS');
+    eq(r, 'MMMMMMMSMMMMMMMM'); /* one detail, notes or a country alone are not enough, and price never counts */
   });
   await check('mass: a new mass-market bag starts a little stronger and cooler with a short bloom', async () => {
     const a = await starting(tin('m1'));
@@ -123,9 +123,9 @@ module.exports = async L => {
     const { page } = await app({ hash: '#/shelf' });
     await page.click('[data-act=add-bag] >> nth=0'); const on = () => page.locator('#f-style [aria-pressed=true]').innerText();
     eq(await on(), 'Mass market');
-    await page.fill('[data-chip=bagNotes]', 'Peach'); await page.press('[data-chip=bagNotes]', 'Enter'); eq(await on(), 'Specialty');
-    await page.click('[data-rm="bagNotes|Peach"]'); eq(await on(), 'Mass market');
+    await page.fill('[data-chip=bagNotes]', 'Peach'); await page.press('[data-chip=bagNotes]', 'Enter'); eq(await on(), 'Mass market');
     await page.fill('[data-f=roastDate]', iso(4)); eq(await on(), 'Specialty');
+    await page.click('[data-rm="bagNotes|Peach"]'); eq(await on(), 'Mass market');
   });
 
   await check('screenshots', async () => {

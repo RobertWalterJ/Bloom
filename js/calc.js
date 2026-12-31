@@ -38,30 +38,56 @@
   /* ---------- coffee styles ----------
      A bag is specialty, mass market or one of the owner's own styles, so that two kinds of coffee never share one taste profile.
      The split is about how coffee is made and sold, never about who drinks it. Mass market keeps the stored id 'everyday'.
-     The suggestion reads how traceable the bag is; the owner's own choice (bean.style) always wins. */
+     The suggestion reads the brand and how traceable the bag is, never the price. A tapped style (styleAuto false) is the owner's and is never second-guessed. */
   const MASS = 'everyday';
   const STYLE_BASE = [{ id: 'specialty', name: 'Specialty' }, { id: MASS, name: 'Mass market' }];
   const HOUSE_ROASTERS = /^\s*(the\s+hub\b|hub\b|detour\b|hale\b|ethica\b)/i;
-  /* supermarket and national brands */
-  const MASS_BRANDS = /^\s*(tim\s*horton'?s?|maxwell\s+house|folgers|nabob|melitta|kirkland|president'?s\s+choice|pc\b|no\s+name|compliments\b|great\s+value|nescaf|van\s+houtte|mc\s*caf|hills\s+bros|chock\s+full|chase\s*(&|and)\s*sanborn|yuban|starbucks|lavazza|illy\b)/i;
-  /* price per 100 g that settles a tie: a named country and nothing else */
-  const TIE_PER_100G = 4.5;
+  /* store brands and national brands, matched at the start of the roaster or the coffee name */
+  const STORE = "president'?s\\s+choice|pc\\b|no\\s+name\\b|kirkland\\b|compliments\\b|great\\s+value\\b|ikea\\b|loblaws?\\b|no\\s+frills\\b|costco\\b|walmart\\b|metro\\b|selection\\b|sobeys\\b|safeway\\b|irresistibles\\b|our\\s+finest\\b|life\\s+smart\\b";
+  const NATIONAL = "tim\\s*horton'?s?|maxwell\\s+house|folgers|nabob|melitta|nescaf|van\\s+houtte|mc\\s*caf|hills\\s+bros|chock\\s+full|chase\\s*(&|and)\\s*sanborn|yuban|starbucks|lavazza|illy\\b|second\\s+cup\\b|seattle'?s\\s+best\\b|dunkin|eight\\s+o'?\\s*clock\\b|caf[eé]\\s+bustelo\\b";
+  /* words a roaster might also use for a coffee: in a name they count only when no roaster is given */
+  const PLAIN_WORDS = /^\s*(metro|selection|compliments|our\s+finest|great\s+value)\b/i;
+  const brandRe = list => new RegExp('^\\s*(' + list + ')', 'i');
+  const STORE_RE = brandRe(STORE), NATIONAL_RE = brandRe(NATIONAL);
   function styles(settings) {
     const s = settings || (B.db && B.db.settings.get()) || {};
     return STYLE_BASE.concat((s.styles || []).filter(x => x && x.id && x.name)).slice(0, 6);
   }
-  function suggestStyle(bean, beans) {
-    if (!bean) return 'specialty';
-    const low = v => String(v || '').trim().toLowerCase(), r = low(bean.roaster);
-    if (HOUSE_ROASTERS.test(r)) return 'specialty';
-    if (r && (beans || []).filter(b => b.id !== bean.id && b.style === 'specialty' && low(b.roaster) === r).length >= 2) return 'specialty';
-    if (MASS_BRANDS.test(r)) return MASS;
-    const os = origins(bean), any = k => os.some(o => low(o[k]) !== '');
-    const varieties = (bean.varieties || []).length > 0 || os.some(o => (o.varieties || []).length > 0);
-    if (any('region') || any('producer') || any('station') || any('process') || varieties || bean.roastDate || (bean.bagNotes || []).length) return 'specialty';
-    const price = +bean.price, g = +bean.weightG;
-    return any('country') && price > 0 && g > 0 && price / g * 100 >= TIE_PER_100G ? 'specialty' : MASS;
+  const low = v => String(v || '').trim().toLowerCase().replace(/\u2019/g, '\'');
+  function brandOf(bean) {
+    const r = low(bean.roaster), name = low(bean.name);
+    for (const t of [r, r && PLAIN_WORDS.test(name) ? '' : name]) {
+      if (STORE_RE.test(t)) return 'Supermarket brand';
+      if (NATIONAL_RE.test(t)) return 'National brand';
+    }
+    return null;
   }
+  /* the details that trace a bag back to where it came from; a country on its own says too little */
+  function details(bean) {
+    const os = origins(bean), any = k => os.some(o => low(o[k]) !== '');
+    return [['region', any('region')], ['producer', any('producer') || any('station')], ['process', any('process')],
+      ['varieties', (bean.varieties || []).length > 0 || os.some(o => (o.varieties || []).length > 0)], ['roast date', !!bean.roastDate]].filter(x => x[1]).map(x => x[0]);
+  }
+  /* two details, or one with tasting notes (many supermarket bags print notes, so notes alone do not count) */
+  const traceable = (bean, d = details(bean)) => d.length >= 2 || (d.length === 1 && (bean.bagNotes || []).length > 0);
+  const cap = v => v.charAt(0).toUpperCase() + v.slice(1);
+  /* the suggested style and, in a few words, why */
+  function styleReason(bean, beans) {
+    const out = (style, reason) => ({ style, reason });
+    if (!bean) return out('specialty', '');
+    const r = low(bean.roaster);
+    if (HOUSE_ROASTERS.test(r)) return out('specialty', 'Specialty roaster');
+    const brand = brandOf(bean);
+    if (brand) return out(MASS, brand);
+    /* a roaster counts as known from bags that stand on their own details or that the owner placed, never from earlier guesses */
+    if (r && (beans || []).filter(b => b.id !== bean.id && b.style === 'specialty' && b.styleAuto !== true && low(b.roaster) === r && (b.styleAuto === false || traceable(b))).length >= 2) return out('specialty', 'Roaster you know');
+    const d = details(bean), notes = (bean.bagNotes || []).length > 0;
+    if (traceable(bean, d)) { const two = d.length >= 2 ? d.slice(0, 2) : [d[0], 'tasting notes']; return out('specialty', cap(two.join(' and '))); }
+    if (d.length) return out(MASS, 'Only a ' + d[0].replace('varieties', 'variety') + ' listed');
+    if (notes) return out(MASS, 'Only tasting notes');
+    return out(MASS, origins(bean).some(o => low(o.country)) ? 'Only a country' : 'No origin or roast date');
+  }
+  const suggestStyle = (bean, beans) => styleReason(bean, beans).style;
   const styleOf = (bean, beans, settings) => (!bean ? null : bean.style && styles(settings).some(x => x.id === bean.style) ? bean.style : suggestStyle(bean, beans));
   const styleName = (id, settings) => (styles(settings).find(x => x.id === id) || { name: id || '' }).name;
   /* the name used in front of a noun: "mass-market cups" */
@@ -682,7 +708,7 @@
   }
 
   B.calc = { origins, isBlend, originText, regionText, parseBlend, beanGrind, n, round, clamp, fmtTime, parseTime, daysBetween, grinderByName, clicksToIndex, indexToClicks, stepClicks, nearestDescriptor, descriptorIndex, shopIndex, shopKey,
-    bloomWater, bloomText, bloomPrior, styles, suggestStyle, styleOf, styleName, styleAdj, styleStart, RULES, changeKey, cupRecipe, recipeText, recipeOpts, shopName,
+    bloomWater, bloomText, bloomPrior, styles, suggestStyle, styleReason, styleOf, styleName, styleAdj, styleStart, RULES, changeKey, cupRecipe, recipeText, recipeOpts, shopName,
     normGrind, askStep, shopText, isCafe, ratioFor, tempFor, retained, solve, recipe, schedule, targetTotal, freshness, suggestGrind,
     hasNoteSep, splitNotes, noteCanon, standardBase, adapt, nextBagNote, leverNoun };
 })();

@@ -41,6 +41,7 @@
       each(o, 'roastLevel roastDate openedDate', v => text(v, 40));
       if (o.style === 'massmarket') o.style = 'everyday'; /* mass market is stored as 'everyday' */
       if (o.style !== undefined && !(typeof o.style === 'string' && /^[a-z0-9-]{1,32}$/.test(o.style))) delete o.style;
+      if (o.styleAuto !== undefined && typeof o.styleAuto !== 'boolean') delete o.styleAuto; /* true: Bloom set the style; false: the owner did */
       each(o, 'notes', v => text(v, 20000)); each(o, 'nextBagNote endNote', v => text(v, 2000));
       each(o, 'price weightG altitudeM createdAt updatedAt endedAt', numOrNull);
       each(o, 'price weightG', v => (v < 0 ? null : v));

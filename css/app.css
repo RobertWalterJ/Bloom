@@ -681,6 +681,10 @@ ul.tight { margin: 0 0 12px; padding-left: 1.1em; } ul.tight li { margin: 4px 0;
 .bw.tight .adjt .lbl { letter-spacing: .05em; }
 
 /* coffee styles (v18): the switch and the style chips are ordinary chips; "just about right" is three labelled .tri rows */
+.styleby { margin: 0 0 8px; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#f-style + #f-styleby .styleby { margin-top: 10px; }
+.scheck { list-style: none; margin: 0; padding: 0; } .scheck li { display: flex; align-items: center; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--rule); } .scheck .ct { display: grid; gap: 2px; flex: 1 1 auto; min-width: 0; } .scheck .switch { flex: none; }
+#set-styles [data-act=style-check] { margin: 8px 0; }
 .styleswitch { margin: 8px 0 12px; row-gap: 12px; } .stylepick { margin: 8px 0 12px; row-gap: 12px; } #f-style { row-gap: 12px; }
 .jar { display: grid; gap: 6px; margin-top: 8px; } .jar[hidden] { display: none; }
 .jarrow { display: grid; grid-template-columns: 76px minmax(0, 1fr); align-items: center; gap: 8px; } .jarrow .lbl { font-size: 10px; letter-spacing: .08em; }
@@ -830,3 +834,4 @@ ul.tight { margin: 0 0 12px; padding-left: 1.1em; } ul.tight li { margin: 4px 0;
 .sheet.quick .rhead { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .sheet.quick .qgroups .disc.qg > summary > .lbl { flex: none; white-space: nowrap; }
 .sheet.quick .qgroups .disc.qg > summary .qn { flex: 1; min-width: 0; text-align: right; font: 500 13px/1.3 var(--display); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sheet.stylecheck footer .btn { white-space: nowrap; padding-left: 8px; padding-right: 8px; }

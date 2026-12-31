@@ -422,6 +422,13 @@
     return s;
   }
 
+  /* one quiet line under the style chips: who chose, and if Bloom did, why */
+  function styleBy(bean, chosen) {
+    if (chosen) return html`<p class="styleby small muted">You chose this</p>`;
+    const S = A().state, r = B.calc.styleReason(bean, S.beans);
+    return html`<p class="styleby small muted">Suggested: ${B.calc.styleName(r.style, S.settings)} · ${r.reason}</p>`;
+  }
+
   /* ---------- add / edit bag ---------- */
   const SHOP_FOR = { pourover: 'Pour over', frenchpress: 'French press', aeropress: 'AeroPress', drip: 'Drip machine', espresso: 'Espresso', chemex: 'Chemex' };
   function openBeanForm(bean, opts) {
@@ -429,12 +436,18 @@
     const d = bean ? clone(bean) : { id: B.db.uid(), createdAt: Date.now(), status: 'active', photoIds: [], varieties: [], bagNotes: [], favourite: false, roastLevel: '', shopGrind: null, openedDate: B.ui.dateStr() };
     let pending = [], removed = [];
     const before = bean ? clone(bean) : null;
-    /* the style is suggested from what is on a new bag until he taps one; an existing bag keeps what it has */
-    let styled = !isNew && !!d.style;
-    const suggest = () => B.calc.suggestStyle(Object.assign({}, d, mode === 'blend' ? { blend: true } : { blend: false }), S.beans);
-    const styleNow = () => (styled ? B.calc.styleOf(d, S.beans, S.settings) : suggest());
+    /* The style is suggested from what is on a new bag until a chip is tapped. An existing bag keeps what it has; one whose style Bloom set
+       follows the suggestion again once the details it rests on are edited. */
+    let tapped = false;
+    const rests = x => JSON.stringify([x.roaster, x.name, x.country, x.region, x.producer, x.station, x.process, x.roastDate].map(v => v || '')
+      .concat([x.varieties || [], x.bagNotes || [], (x.components || []).map(c => [c.country, c.region, c.producer, c.station, c.process, c.varieties].map(v => v || ''))]));
+    const follows = () => !tapped && (isNew || !d.style || (d.styleAuto === true && rests(d) !== rests(before)));
+    const shown = () => Object.assign({}, d, { blend: mode === 'blend' });
+    const suggest = () => B.calc.suggestStyle(shown(), S.beans);
+    const styleNow = () => (follows() ? suggest() : B.calc.styleOf(d, S.beans, S.settings));
+    const byLine = () => styleBy(shown(), tapped || d.styleAuto === false);
     const styleChips = () => { const cur = styleNow(); return html`${B.calc.styles(S.settings).map(x => html`<button type="button" class="chip" data-style="${x.id}" aria-pressed="${String(x.id === cur)}">${x.name}</button>`)}`; };
-    const paintStyle = () => { const e = $('#f-style', s.el); if (e) set(e, styleChips()); };
+    const paintStyle = () => { const e = $('#f-style', s.el); if (e) { set(e, styleChips()); set($('#f-styleby', s.el), byLine()); } };
     const kind = () => (d.shopGrind ? d.shopGrind.kind : 'none');
     const grinders = S.settings.grinders;
     const chipField = (key, label, list, ph) => html`<div class="field"><span>${label}</span><div class="chips" style="margin-bottom:8px" id="ch-${key}">${(d[key] || []).map(v => html`<button type="button" class="chip on" data-rm="${key}|${v}" aria-label="Remove ${v}">${v} ×</button>`)}</div><input type="text" list="dl-${key}" data-chip="${key}" placeholder="${ph}" autocomplete="off"><datalist id="dl-${key}">${list.map(v => html`<option value="${v}">`)}</datalist></div>`;
@@ -495,7 +508,7 @@
         <label class="field"><span>Roast date</span><input type="date" data-f="roastDate" value="${d.roastDate || ''}"></label></div>
       ${chipField('bagNotes', 'Notes on the bag', noteList, 'Add a note, like peach')}
       <div class="field"><span>How the café ground it</span><div class="seg" role="group" aria-label="Grind record">${[['none', 'Whole'], ['numeric', 'Setting'], ['descriptor', 'Describe'], ['shop', 'Ground for']].map(([k, l]) => html`<button type="button" data-sgk="${k}" aria-pressed="${String(kind() === k)}">${l}</button>`)}</div><div id="sg" style="margin-top:12px">${sgBody()}</div></div>
-      <div class="field"><span>Style</span><div class="chips" id="f-style" role="group" aria-label="Coffee style">${styleChips()}</div><button type="button" class="tbtn whatstyle" data-a="whatstyle">What’s the difference?</button></div>
+      <div class="field"><span>Style</span><div class="chips" id="f-style" role="group" aria-label="Coffee style">${styleChips()}</div><div id="f-styleby">${byLine()}</div><button type="button" class="tbtn whatstyle" data-a="whatstyle">What’s the difference?</button></div>
       <details class="disc" id="f-more" ${opts && opts.more ? raw('open') : ''}><summary><span class="lbl">MORE DETAILS</span>${icon('down')}</summary>
       <div id="origin-more">${originMore()}</div>
       <label class="field"><span>Opened</span><input type="date" data-f="openedDate" value="${d.openedDate || ''}"></label>
@@ -524,7 +537,7 @@
       list.forEach(v => { if (v && !d[key].some(x => x.toLowerCase() === v.toLowerCase())) d[key].push(v); });
       drawChips(key);
     };
-    const drawChips = key => { set($('#ch-' + key, s.el), html`${(d[key] || []).map(v => html`<button type="button" class="chip on" data-rm="${key}|${v}" aria-label="Remove ${v}">${v} ×</button>`)}`); if (!styled) paintStyle(); };
+    const drawChips = key => { set($('#ch-' + key, s.el), html`${(d[key] || []).map(v => html`<button type="button" class="chip on" data-rm="${key}|${v}" aria-label="Remove ${v}">${v} ×</button>`)}`); paintStyle(); };
 
     s.el.addEventListener('click', async e => {
       const t = e.target.closest('button'); if (!t) return;
@@ -533,7 +546,7 @@
       if (t.dataset.a === 'addc') { if (d.components.length < 5) { d.components.push(blank()); redrawOrigin(); } return; }
       if (t.dataset.a === 'cam') $('#f-cam', s.el).click(); else if (t.dataset.a === 'gal') $('#f-gal', s.el).click();
       else if (t.dataset.a === 'whatstyle') B.reads.openSheet();
-      else if (t.dataset.style) { d.style = t.dataset.style; styled = true; paintStyle(); }
+      else if (t.dataset.style) { d.style = t.dataset.style; tapped = true; paintStyle(); }
       else if (t.dataset.roaster) { d.roaster = t.dataset.roaster; $('[data-f=roaster]', s.el).value = d.roaster; paintStyle(); }
       else if (t.dataset.rm) { const [k, v] = t.dataset.rm.split('|'); d[k] = d[k].filter(x => x !== v); drawChips(k); }
       else if (t.dataset.rmp) { removed.push(t.dataset.rmp); thumbs(); }
@@ -559,7 +572,8 @@
         ['altitudeM', 'weightG', 'price'].forEach(k => { d[k] = num(d[k]); });
         if (d.shopGrind && d.shopGrind.kind === 'numeric') d.shopGrind.value = num(d.shopGrind.value);
         d.updatedAt = Date.now(); d.roaster = (d.roaster || '').trim();
-        d.style = styleNow();
+        /* a bag still waiting for the re-check keeps no mark, so it stays on that list */
+        if (tapped) d.styleAuto = false; else if (follows()) { d.style = suggest(); d.styleAuto = true; }
         d.nextBagNote = (d.nextBagNote || '').trim(); if (!d.nextBagNote) { delete d.nextBagNote; delete d.nextBagAuto; } else if (bean && d.nextBagNote !== (bean.nextBagNote || '')) delete d.nextBagAuto;
         delete d.sample; /* a bag you have edited is yours: it syncs and outlives Remove sample data */
         try { await A().saveBean(await mergeBag(), pending.map(p => p.rec), removed); }
@@ -585,9 +599,9 @@
       else if (t.dataset.f) d[t.dataset.f] = t.value;
       else if (t.dataset.cf) { const [i, k] = t.dataset.cf.split('.'), c = d.components[+i]; if (c) c[k] = k === 'varieties' ? t.value.split(',').map(x => x.trim()).filter(Boolean) : t.value; }
       else if (t.dataset.sg) { d.shopGrind[t.dataset.sg] = t.value; }
-      if (!styled) paintStyle();
+      paintStyle();
     });
   }
 
-  B.rate = { openTimer, openRate, openQuick, openBeanForm, scoreHtml };
+  B.rate = { openTimer, openRate, openQuick, openBeanForm, scoreHtml, styleBy };
 })();

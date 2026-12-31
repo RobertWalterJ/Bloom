@@ -23,8 +23,8 @@ module.exports = async L => {
       { roaster: 'The Hub', roastLevel: 'dark', price: 10, weightG: 900 }, { roaster: 'Corner Mart', price: 14, weightG: 900 }, { roaster: 'Corner Mart', price: 22, weightG: 340 },
       { roaster: 'Corner Mart' }, { roaster: 'X', roastLevel: 'dark', country: 'Brazil' }, { roaster: 'X', country: 'Kenya', process: 'Washed' }, {}
     ].map(b => Bloom.calc.suggestStyle(b, [])));
-    eq(r, ['specialty', 'everyday', 'everyday', 'everyday', 'everyday', 'specialty', 'everyday']);
-    eq(await page.evaluate(() => Bloom.calc.suggestStyle({ id: 'n', roaster: 'Corner Mart' }, [{ id: 'a', roaster: 'corner mart', style: 'specialty' }, { id: 'b', roaster: 'Corner Mart', style: 'specialty' }])), 'specialty');
+    eq(r, ['specialty', 'everyday', 'everyday', 'everyday', 'everyday', 'everyday', 'everyday']);
+    eq(await page.evaluate(() => Bloom.calc.suggestStyle({ id: 'n', roaster: 'Corner Mart' }, [{ id: 'a', roaster: 'corner mart', style: 'specialty', styleAuto: false }, { id: 'b', roaster: 'Corner Mart', style: 'specialty', styleAuto: false }])), 'specialty');
   });
   await check('existing bags are given a style once, without a new edit time', async () => {
     const d = two(); d.beans.forEach(b => { b.updatedAt = 1000; });
@@ -77,7 +77,7 @@ module.exports = async L => {
     await page.click('[data-act=add-bag] >> nth=0'); const on = () => page.locator('#f-style [aria-pressed=true]').innerText();
     eq(await on(), 'Mass market');
     await L.unfold(page); await page.fill('[data-f=roaster]', 'Corner Mart'); await page.fill('[data-f=weightG]', '340'); await page.fill('[data-f=price]', '24'); eq(await on(), 'Mass market');
-    await page.fill('[data-f=region]', 'Huila'); eq(await on(), 'Specialty');
+    await page.fill('[data-f=region]', 'Huila'); eq(await on(), 'Mass market'); await page.fill('[data-f=roastDate]', iso(5)); eq(await on(), 'Specialty');
     await page.click('#f-style [data-style=everyday]'); await page.fill('[data-f=price]', '30'); eq(await on(), 'Mass market');
     await page.fill('[data-f=name]', 'House Blend'); await page.click('.sheet [data-a=save]'); await settle(page, 600);
     eq((await all(page, 'beans'))[0].style, 'everyday');

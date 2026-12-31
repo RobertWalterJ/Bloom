@@ -65,7 +65,7 @@ module.exports = async L => {
 
   /* 4 */
   const styled = () => {
-    const spec = id => bag({ id, name: 'Guji ' + id, style: 'specialty' }), every = id => bag({ id, name: 'Tin ' + id, style: 'everyday', country: 'Brazil', region: '', roastLevel: 'dark', bagNotes: [] });
+    const spec = id => bag({ id, name: 'Guji ' + id, style: 'specialty', styleAuto: false }), every = id => bag({ id, name: 'Tin ' + id, style: 'everyday', styleAuto: false, country: 'Brazil', region: '', roastLevel: 'dark', bagNotes: [] });
     const cups = (beanId, o) => [0, 1, 2].map(i => brew(beanId, Object.assign({ id: beanId + '-' + i, ago: 20 - i, rating: 4 + i / 2 }, o)));
     return { beans: [spec('s1'), spec('s2'), every('e1'), every('e2')], ls: last('e1'), brews: [...cups('s1', { ratio: 17, doseG: 17.6 }), ...cups('s2', { ratio: 17.2, doseG: 17.4, issues: ['sour'] }), ...cups('e1', { ratio: 15, doseG: 20 }), ...cups('e2', { ratio: 15.2, doseG: 19.7 })] };
   };

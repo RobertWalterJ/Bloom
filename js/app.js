@@ -97,12 +97,49 @@
       br.tasted = next; await db.put('brews', br);
     }
   }
-  /* every bag gets a style once. Saved through db so sync carries it; updatedAt is kept, so this never overwrites a newer edit made elsewhere */
+  /* Every bag gets a style, and a record of who chose it (styleAuto). Bags stored before v22 have none: where today's suggestion agrees they are
+     marked as Bloom's quietly; where it differs they are left as they are until the owner answers the re-check. Saved through db with updatedAt
+     kept, so this never overwrites a newer edit made elsewhere. */
   async function migrateStyles() {
     for (const b of state.beans) {
-      if (b.sample || b.style) continue;
-      try { b.style = C().suggestStyle(b, state.beans); await db.put('beans', b, { keep: true }); } catch (e) { /* one odd bag never stops the app */ }
+      if (b.sample || (b.style && typeof b.styleAuto === 'boolean')) continue;
+      try {
+        if (!b.style) { b.style = C().suggestStyle(b, state.beans); b.styleAuto = true; }
+        else if (b.style !== 'specialty' && b.style !== 'everyday') b.styleAuto = false; /* only the owner can pick a style of their own */
+        else if (C().suggestStyle(b, state.beans) === b.style) b.styleAuto = true;
+        else continue;
+        await db.put('beans', b, { keep: true });
+      } catch (e) { /* one odd bag never stops the app */ }
     }
+  }
+  /* bags that may be in the wrong group: Bloom's or unknown choice, and today's suggestion differs */
+  const styleDoubts = () => state.beans.filter(b => !b.sample && b.styleAuto !== false && (b.style === 'specialty' || b.style === 'everyday'))
+    .map(b => ({ b, to: C().styleReason(b, state.beans) })).filter(x => x.to.style !== x.b.style);
+  function openStyleCheck(list) {
+    const name = id => C().styleName(id, state.settings);
+    const s = sheet({ title: 'Check bag styles', cls: 'stylecheck', onClose: () => A.rerender(),
+      body: html`<p class="lead">Bloom now sorts bags by how they’re made, not by price. These may be in the wrong group:</p><ul class="scheck">${list.map(({ b, to }) => html`<li><span class="ct"><b id="sck-${b.id}">${b.name}</b>${b.roaster ? html`<span class="lbl">${b.roaster}</span>` : ''}<span class="small">${name(b.style)} → ${name(to.style)}</span><span class="small muted">${to.reason}</span></span><button type="button" class="switch" role="switch" aria-checked="true" aria-labelledby="sck-${b.id}" data-id="${b.id}"><i></i></button></li>`)}</ul>`,
+      footer: html`<button class="btn" data-a="keep">Keep as they are</button><button class="btn primary" data-a="update">Update</button>` });
+    s.body.addEventListener('click', e => { const t = e.target.closest('.switch'); if (t) t.setAttribute('aria-checked', String(t.getAttribute('aria-checked') !== 'true')); });
+    s.footer.addEventListener('click', async e => {
+      const t = e.target.closest('[data-a]'); if (!t || s.busy) return; s.busy = true;
+      const on = new Set(t.dataset.a === 'update' ? $$('.switch[aria-checked="true"]', s.body).map(x => x.dataset.id) : []);
+      /* an answer is an edit, so it gets a new time and syncs */
+      for (const { b, to } of list) {
+        try {
+          const cur = await db.get('beans', b.id); if (!cur) continue;
+          if (on.has(b.id)) { cur.style = to.style; cur.styleAuto = true; } else cur.styleAuto = false;
+          await db.put('beans', cur); Object.assign(b, cur);
+        } catch (err) { toast('Could not save one bag. Try again from Settings.'); }
+      }
+      haptic(6); s.close();
+    });
+  }
+  /* offered once, the next time Shelf or Insights opens; after that it lives in Settings */
+  function offerStyleCheck(screen) {
+    if ((screen !== 'shelf' && screen !== 'insights') || db.ls.get('stylecheck') || document.querySelector('.sheet:not(.closing)')) return;
+    const list = styleDoubts(); if (!list.length) return;
+    db.ls.set('stylecheck', 1); openStyleCheck(list);
   }
   async function load() { [state.beans, state.brews] = await Promise.all([db.all('beans'), db.all('brews')]); state.settings = db.settings.get();
     for (const m of [migrateBlends, migrateNotes, migrateStyles]) { try { await m(); } catch (e) { console.warn('migration skipped', e); } }
@@ -641,7 +678,7 @@
         ${st.brews.length ? html`<div class="list">${st.brews.map(x => entry(x, { date: true, noBean: true }))}</div>` : html`<p class="muted">No cups yet. Brew this bag to start the story.</p>`}</details>
       <details class="disc" data-bag="more" ${bagOpen(bean.id, 'more')}><summary><span class="lbl">MORE ABOUT THIS COFFEE</span>${icon('down')}</summary>
       ${fr ? html`<div class="fresh"><div class="lbl">FRESHNESS</div>${U.freshMeter(fr.days)}<div class="legend"><span class="key win"></span><span class="small">Peak window 7 to 30 days</span><span class="key now"></span><span class="small">Today</span></div></div>` : html`<p class="muted small">Add a roast date to track freshness.</p>`}
-      <section class="sec tight"><div class="lbl">PROFILE</div><div class="chips stylepick" role="group" aria-label="Coffee style">${C().styles(state.settings).map(x => html`<button class="chip" data-act="bean-style" data-v="${bean.id}" data-style="${x.id}" aria-pressed="${pr(C().styleOf(bean, state.beans, state.settings) === x.id)}">${x.name}</button>`)}</div>${B.reads.link()}<div class="kvs">${facts.map(f => kvRow(f[0], f[1]))}</div></section>
+      <section class="sec tight"><div class="lbl">PROFILE</div><div class="chips stylepick" role="group" aria-label="Coffee style">${C().styles(state.settings).map(x => html`<button class="chip" data-act="bean-style" data-v="${bean.id}" data-style="${x.id}" aria-pressed="${pr(C().styleOf(bean, state.beans, state.settings) === x.id)}">${x.name}</button>`)}</div>${B.rate.styleBy(bean, bean.styleAuto === false)}${B.reads.link()}<div class="kvs">${facts.map(f => kvRow(f[0], f[1]))}</div></section>
       ${st.hit != null ? html`<section class="sec tight"><div class="lbl">NOTE HIT RATE</div><div class="hitrow">${U.ring({ value: st.hit / 100, text: String(st.hit), unit: '%', label: 'Found', red: true })}<p>You find about ${st.hit}% of the notes the roaster lists on this coffee.</p></div></section>` : ''}
       ${bl ? compList(bean) : html`${o ? textSec('ORIGIN · ' + bean.country.toUpperCase(), bean.country, o.primer, '#/learn/o/' + encodeURIComponent(bean.country)) : ''}
       ${pro ? textSec('PROCESS', bean.process, pro.cupEffect + ' ' + pro.brewTip, '#/learn/p/' + encodeURIComponent(bean.process)) : ''}
@@ -657,7 +694,8 @@
     'bean-note': el => B.openRoasterNote(beanOf(el.dataset.v)),
     'brew-this': el => { draft.beanId = el.dataset.v; draft.ratio = null; saveDraft(); location.hash = '#/'; },
     'bean-fav': async el => { const b = beanOf(el.dataset.v); b.favourite = !b.favourite; b.updatedAt = Date.now(); await db.put('beans', b); A.rerender(); },
-    'bean-style': async el => { const b = beanOf(el.dataset.v); if (b.style === el.dataset.style) return; b.style = el.dataset.style; delete b.sample; await db.put('beans', b); haptic(6); A.rerender(); },
+    'style-check': () => { const list = styleDoubts(); if (list.length) openStyleCheck(list); else toast('Nothing to change. Your bags look right.'); },
+    'bean-style': async el => { const b = beanOf(el.dataset.v); if (b.style === el.dataset.style && b.styleAuto === false) return; b.style = el.dataset.style; b.styleAuto = false; delete b.sample; await db.put('beans', b); haptic(6); A.rerender(); },
     'bean-finish': el => A.endBag(el.dataset.v, 'finished'),
     'bean-toss': el => A.tossSheet(el.dataset.v),
     'bean-back': el => A.endBag(el.dataset.v, 'active'),
@@ -807,7 +845,7 @@
         <p class="small muted">Leave a temperature blank to let the bag's roast level set it. Roast level also nudges the ratio.</p></section>
       <section class="sec tight"><div class="lbl">YOUR ROASTERS</div>${s.roasters.map((r, i) => html`<div class="setrow"><span><b>${r.name}</b><span class="small muted">${r.city}</span></span><button class="iconbtn" data-act="roaster-del" data-v="${i}" aria-label="Remove ${r.name}">${icon('close')}</button></div>`)}
         <div class="grid2 addrow"><input type="text" id="rs-name" placeholder="Roaster" aria-label="Roaster name"><input type="text" id="rs-city" placeholder="City" aria-label="City"></div><button class="btn block" data-act="roaster-add">Add roaster</button></section>
-      <section class="sec tight" id="set-styles"><div class="lbl">COFFEE STYLES</div><p class="small muted">Each keeps its own taste profile.</p>${B.reads.link()}
+      <section class="sec tight" id="set-styles"><div class="lbl">COFFEE STYLES</div><p class="small muted">Each keeps its own taste profile.</p>${B.reads.link()}<button class="btn block" data-act="style-check">Check bag styles</button>
         ${(s.styles || []).map(x => html`<div class="setrow"><span><b>${x.name}</b></span><button class="iconbtn" data-act="style-del" data-v="${x.id}" aria-label="Remove style ${x.name}">${icon('close')}</button></div>`)}
         ${(s.styles || []).length < 4 ? html`<div class="grid2 addrow"><input type="text" id="st-name" maxlength="24" autocomplete="off" placeholder="Decaf, work…" aria-label="New style name"><button class="btn" data-act="style-add">Add style</button></div>` : ''}</section>
       <section class="sec tight"><details class="disc"><summary><span class="lbl">HOME GRINDER · OPTIONAL</span>${icon('down')}</summary>
@@ -918,6 +956,7 @@
     if (keepScroll) window.scrollTo(0, y); else if (name !== current.name || parts.join('/') !== current.path) window.scrollTo(0, 0);
     current = { name, path: parts.join('/') };
     syncLock(); armDue(); armClock(); U.placeToasts();
+    if (!keepScroll) setTimeout(() => offerStyleCheck(current.name), 0);
   }
   /* something in the notebook could not be shown: say what, and keep the way out (export, Settings) open */
   function problemView(e) {

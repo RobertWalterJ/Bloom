@@ -83,7 +83,8 @@ async function back(page) { await page.evaluate(() => history.back()); await set
 async function until(page, fn, ms = 15000) { const end = Date.now() + ms; while (Date.now() < end) { if (await page.evaluate(fn)) return; await page.waitForTimeout(200); } throw new Error('condition not met in ' + ms + ' ms: ' + fn); }
 
 let n = 0;
-const iso = (daysAgo, now = Date.now()) => { const d = new Date(now - daysAgo * DAY); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); };
+/* dates in the browser's time zone (America/Toronto), so day counts agree at any hour */
+const iso = (daysAgo, now = Date.now()) => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Toronto', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(now - daysAgo * DAY));
 const bean = (o = {}) => Object.assign({ id: o.id || 'bean-' + (++n), createdAt: Date.now() - 30 * DAY, status: 'active', photoIds: [], varieties: [], bagNotes: [], favourite: false,
   name: 'Test Bag', roaster: 'The Hub', country: 'Ethiopia', region: 'Guji', process: 'Washed', roastLevel: 'light', weightG: 340 }, o);
 /* rating null and pending false unless given; ago is in days */

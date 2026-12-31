@@ -837,6 +837,7 @@
       ${B.sound ? B.sound.section() : ''}
       <section class="sec" id="set-method"><div class="lbl" id="dm-l">DEFAULT METHOD</div><div class="seg three" role="group" aria-labelledby="dm-l">${Object.entries(KB().methods).map(([k, m]) => html`<button data-act="set-method" data-v="${k}" aria-pressed="${pr((s.defaultMethod || 'pourover') === k)}"><span>${m.label}</span></button>`)}</div></section>
       <details class="disc more" id="more-d" ${A.ui.settings.more ? raw('open') : ''}><summary><span class="lbl">MORE</span>${icon('down')}</summary>
+      ${B.listen ? B.listen.section() : ''}
       <section class="sec tight"><div class="lbl">BREW DEFAULTS</div>
         <div class="setrow"><span id="sc-l"><b>Show the in-app timer link</b><span class="small muted">A small Timer link beside Brewing now.</span></span><button class="switch" role="switch" aria-checked="${pr(s.timeOnScale !== false)}" aria-labelledby="sc-l" data-act="set-scale" data-v="${s.timeOnScale !== false ? 'false' : 'true'}"><i></i></button></div>
         <div class="setrow"><span id="sp-l"><b>Use my taste for suggestions</b><span class="small muted">Strength for new bags, the bag tag and Try next. Always shown.</span></span><button class="switch" role="switch" aria-checked="${pr(s.usePalate !== false)}" aria-labelledby="sp-l" data-act="set-palate" data-v="${s.usePalate !== false ? 'false' : 'true'}"><i></i></button></div>

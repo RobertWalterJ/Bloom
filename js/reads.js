@@ -22,7 +22,7 @@
     ['https://www.coffeereview.com/single-origin-coffees-in-supermarkets/', 'Coffee Review: single-origin coffees in supermarkets', 'Blind cuppings of bags you can pick up with the groceries.'],
     ['https://royalcoffee.com/roasters-practical-guide-to-coffee-blending/', 'Royal Coffee: a roaster\'s practical guide to blending', 'How blends are built and kept steady.']
   ];
-  const links = list => html`<ul class="links">${list.map(([url, name, note]) => html`<li><a href="${url}" target="_blank" rel="noopener">${name}</a><span>${note}</span></li>`)}</ul>`;
+  const links = list => html`<ul class="links" data-nospeak>${list.map(([url, name, note]) => html`<li><a href="${url}" target="_blank" rel="noopener">${name}</a><span>${note}</span></li>`)}</ul>`;
 
   const body = () => html`<p>Two ways of making and selling coffee, each with its own craft and its own pleasures. Neither says anything about the person holding the mug.</p>
     <h2>What each one is</h2>
@@ -50,12 +50,12 @@
       <li>Brew a little stronger and a little cooler, with a short, gentle bloom.</li>
       <li>Taste, then change one thing at a time.</li>
       <li>Milk and sugar are welcome.</li></ul>
-    <h2 id="further">Further reading</h2>
-    <p>These open in a new tab and need a connection.</p>
-    <h3>The person who inspired Bloom</h3>
-    <p>James Hoffmann is the 2007 World Barista Champion and co-founder of Square Mile Coffee Roasters. His curious, evidence-minded and never snobbish approach inspired this app.</p>
+    <h2 id="further" data-nospeak>Further reading</h2>
+    <p data-nospeak>These open in a new tab and need a connection.</p>
+    <h3 data-nospeak>The person who inspired Bloom</h3>
+    <p data-nospeak>James Hoffmann is the 2007 World Barista Champion and co-founder of Square Mile Coffee Roasters. His curious, evidence-minded and never snobbish approach inspired this app.</p>
     ${links(HOFFMANN)}
-    <h3>Definitions, history and craft</h3>
+    <h3 data-nospeak>Definitions, history and craft</h3>
     ${links(MORE)}`;
 
   B.reads = {

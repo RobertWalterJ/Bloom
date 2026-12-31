@@ -835,3 +835,25 @@ ul.tight { margin: 0 0 12px; padding-left: 1.1em; } ul.tight li { margin: 4px 0;
 .sheet.quick .qgroups .disc.qg > summary > .lbl { flex: none; white-space: nowrap; }
 .sheet.quick .qgroups .disc.qg > summary .qn { flex: 1; min-width: 0; text-align: right; font: 500 13px/1.3 var(--display); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .sheet.stylecheck footer .btn { white-space: nowrap; padding-left: 8px; padding-right: 8px; }
+/* Listen (Learn only): the control at the top of a page, the player bar above the tab bar, the paragraph being read, the voice list */
+:root { --player: 0px; }
+:root[style*="--player"] #app { padding-bottom: var(--player); }
+.listen { display: flex; align-items: center; justify-content: flex-start; gap: 12px; flex-wrap: wrap; margin: 0 0 20px; }
+.listen-go .lbl { color: inherit; }
+.listen-over { font-size: 14px; }
+.lbar { position: fixed; left: 0; right: 0; bottom: calc(var(--tab) + env(safe-area-inset-bottom) + 1px); z-index: 19; background: var(--bg); border-top: 1px solid var(--ink); display: flex; justify-content: center; }
+.lbar-in { display: flex; align-items: center; justify-content: space-between; gap: 2px; width: 100%; max-width: 560px; padding: 6px var(--gut); }
+.lbar .iconbtn { width: 46px; height: 46px; }
+.lbar [data-l=play] { border: 2px solid var(--edge); background: var(--ink); color: var(--bg); }
+.lbar .lcount { min-width: 44px; text-align: center; white-space: nowrap; }
+.lbar .lrate { font: 700 13px var(--mono); }
+.reading { position: relative; }
+.reading::before { content: ""; position: absolute; left: -10px; top: 1px; bottom: 1px; width: 3px; background: var(--ink); }
+:root[style*="--player"] .actionbar { bottom: calc(var(--tab) + env(safe-area-inset-bottom) + var(--player)); }
+:root[style*="--player"] .fab { bottom: calc(var(--tab) + env(safe-area-inset-bottom) + var(--player) + 16px); }
+.sheet.voices .vrow { position: relative; display: flex; flex-direction: column; align-items: flex-start; justify-content: center; width: 100%; min-height: 56px; padding: 8px 12px; text-align: left; border-bottom: 1px solid var(--rule); }
+.sheet.voices .vrow span { font-size: 14px; color: var(--ink-2); }
+.sheet.voices .vrow[aria-pressed="true"] { background: var(--ink); color: var(--bg); border-radius: var(--r); }
+.sheet.voices .vrow[aria-pressed="true"] span { color: inherit; }
+.sheet.voices .vhelp { margin: 4px 0 14px; }
+#set-audio .stack { justify-items: start; }

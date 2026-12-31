@@ -1,2 +1,4 @@
 _shots/
 scripts/node_modules/
+audio/_fake/
+audio/**/*.part

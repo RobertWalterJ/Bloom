@@ -16,7 +16,7 @@ This app shares `https://robertwalterj.github.io/` with all of Robert's other ap
 
 ## Design
 
-`DESIGN.md` is binding (tokens, type, components, copy voice, the section 7 duotone amendment and the mug illustration in section 8). Read it before touching any UI. In short: two tones (cream and ink, inverted in dark) plus one signal red used rarely; flavour families and bag identities are 1-bit patterns (`.pat .pN` in `ui.js`), always with a text label; bag photos are Atkinson-dithered masks stored in the photo record (`dither`, `ditherFull`) and shown in fixed print tones; radius is 4 px; Doto (never below 32 px, always `ROND` 100), Space Grotesk and Space Mono are self-hosted in `fonts/` and precached by `sw.js` (shell cache `bloom-shell-v22`, no Google Fonts).
+`DESIGN.md` is binding (tokens, type, components, copy voice, the section 7 duotone amendment and the mug illustration in section 8). Read it before touching any UI. In short: two tones (cream and ink, inverted in dark) plus one signal red used rarely; flavour families and bag identities are 1-bit patterns (`.pat .pN` in `ui.js`), always with a text label; bag photos are Atkinson-dithered masks stored in the photo record (`dither`, `ditherFull`) and shown in fixed print tones; radius is 4 px; Doto (never below 32 px, always `ROND` 100), Space Grotesk and Space Mono are self-hosted in `fonts/` and precached by `sw.js` (shell cache `bloom-shell-v23`, no Google Fonts).
 
 ## Core loop (owner's priority)
 
@@ -28,7 +28,7 @@ Keep this primary; everything else is optionality that must not crowd the Brew s
 
 ## Architecture
 
-- Vanilla HTML/CSS/JS, no build, no deps. Classic scripts load in order: kb, db, sound, vendor/qrcode, sync, calc, insights, ui, viz, rate, explore, globe-data, globe, app, sync-ui, all attached to `window.Bloom`.
+- Vanilla HTML/CSS/JS, no build, no deps. Classic scripts load in order: kb, db, sound, vendor/qrcode, sync, calc, insights, ui, speech-text, viz, rate, reads, listen, explore, globe-data, globe, app, sync-ui, all attached to `window.Bloom`.
 - `js/kb.js` is the knowledge base (`window.KB`), written separately; the app reads it defensively.
 - `db.js` wraps IndexedDB `bloom-notebook` (beans, brews, photos) and localStorage `bloom:*`; `calc.js` is dose, recipes and grind maths; `insights.js` is analytics, diagnosis and the roaster note.
 - `ui.js` has the safe `html` template tag, icons, sheets (one history entry each), lazy dithered photos, pattern identity, and the instruments (detent scale, rings, dot meters, dot-plot charts, the mug); `rate.js` has the timer, rating sheet with the extraction-map diagnosis, and the bag form; `explore.js` has Insights and Learn; `app.js` has state, router, the Brew screen and the other screens. Brew restores the last-used bag, method, volume and strength from `bloom:last`; there is no welcome screen.
@@ -135,3 +135,11 @@ Keep this primary; everything else is optionality that must not crowd the Brew s
 - `js/reads.js` holds the Learn read with outside links (`#/learn/a/specialty-mass`), the credit line and the "What's the difference?" link (a sheet from the bag form, so typing is kept). Links are checked by URL in `tests/e2e/specs/massmarket.js`; add none unverified. `kb.js` stays untouched.
 
 - Toasts (`ui.placeToasts`) keep clear of the bar, a sheet footer and any `.btn` or bag-page action in view, and move as the page scrolls.
+
+## Listen (v23): Learn only
+
+- Reads, guides (processes, varieties, troubleshooting, all origins), origin pages and process pages. Nowhere else: `learn()` in `explore.js` wraps those pages in `B.listen.wrap(id, html, minutes)`.
+- `js/speech-text.js` is the one cleaner and paragraph walker (DOM in the app, its own small parser in node), so the hash of a paragraph is the same in both. Mark anything that must not be spoken with `data-nospeak`; personal lines (`.yours`, "in your notebook") are never spoken. A change to the cleaner or to Learn text changes hashes, so run the recording workflow afterwards.
+- `js/listen.js` (`Bloom.listen`): one utterance per chunk of at most 180 characters (Chrome cuts long ones); pause is cancel and say again (Android ignores `pause()`); hidden pauses device speech on phones only; the bar is fixed above the tab bar and sets `--player`. `bloom:listen` (voice, speed, noted) and `bloom:listenpos` are per device, not synced. Generic tap sounds are skipped while speaking.
+- Recordings: `.github/workflows/tts.yml` (manual only) runs `scripts/tts/extract.mjs` then `scripts/tts/render.py` (Kokoro-82M, Apache 2.0, `bf_emma` and `bm_george`) and commits `audio/`: `<voice>/<hash>.ogg`, `manifest.json`. Unused files move to `audio/_obsolete/`, never deleted. The workflow renders for 33 minutes at most (`--budget-min`), then commits; run it again if it says some are left. Test with `render.py --fake --out <tmp>`; never commit tones. With no `audio/manifest.json` nothing about recordings shows.
+- `sw.js` serves `audio/` from `bloom-audio-v1` (list network first, files cache first after a first play), never precaches it, and activate leaves it alone.

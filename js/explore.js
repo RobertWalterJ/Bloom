@@ -243,34 +243,41 @@
     card.el.addEventListener('click', e => { const t = e.target.closest('[data-nb]'); if (t) openOrigin(t.dataset.nb); });
   }
 
+  /* Listen sits on reads, guides, origin and process pages only */
   function learn(parts) {
+    const body = learnPage(parts), kb = KB(), [kind, id] = [parts[0], decodeURIComponent(parts[1] || '')];
+    const read = kind === 'a' ? kb.articles.concat(B.reads.list).find(x => x.id === id) : null;
+    const page = read ? 'a/' + id : (kind === 'o' && kb.origins[id]) || (kind === 'p' && kb.processes[id]) ? kind + '/' + id : ['origins', 'processes', 'varieties', 'glossary'].includes(kind) ? kind : kind === 'o' ? 'origins' : kind === 'p' ? 'processes' : '';
+    return page && B.listen ? B.listen.wrap(page, body, read && read.minutes) : body;
+  }
+  function learnPage(parts) {
     const S = A().state, c = I().ctx(S.beans, S.brews), kb = KB(), [kind, id] = [parts[0], decodeURIComponent(parts[1] || '')];
     if (kind === 'a') {
-      const reads = kb.articles.concat(B.reads.list), a = reads.find(x => x.id === id); if (!a) return learn([]);
+      const reads = kb.articles.concat(B.reads.list), a = reads.find(x => x.id === id); if (!a) return learnPage([]);
       const n = String(reads.indexOf(a) + 1).padStart(2, '0');
-      return html`<article class="read"><div class="lbl">${n} · ${a.kicker} · ${a.minutes} MIN READ</div><h1 class="title big">${a.title}</h1>${typeof a.body === 'function' ? a.body() : md(a.body)}</article>`;
+      return html`<article class="read"><div class="lbl" data-nospeak>${n} · ${a.kicker} · ${a.minutes} MIN READ</div><h1 class="title big">${a.title}</h1>${typeof a.body === 'function' ? a.body() : md(a.body)}</article>`;
     }
     if (kind === 'origins') {
       const by = {}; Object.entries(kb.origins).forEach(([k, v]) => (by[v.continent] = by[v.continent] || []).push(k));
       return html`<h1 class="title">All origins</h1><p class="lede">Where coffee grows and what it tends to taste like.</p>${Object.keys(by).sort().map(ct => html`<section class="sec tight"><div class="lbl">${ct}</div><div class="list">${by[ct].sort().map(k => { const st = I().statsFor(c, b => I().hasOrigin(b, k)), pf = (kb.origins[k].profile || []).slice(0, 3);
-        return html`<a class="lrow atl" href="#/learn/o/${encodeURIComponent(k)}"><span class="lb"><b>${k}</b><span class="kick">${pf.join(', ')}${st.bags ? ' · in your notebook' : ''}</span></span><span class="stripe" aria-hidden="true">${pf.map(n => html`<i class="${U.pat(U.notePat(n))}"></i>`)}</span></a>`; })}</div></section>`)}`;
+        return html`<a class="lrow atl" href="#/learn/o/${encodeURIComponent(k)}"><span class="lb"><b>${k}</b><span class="kick">${pf.join(', ')}${st.bags ? html`<span data-nospeak> · in your notebook</span>` : ''}</span></span><span class="stripe" aria-hidden="true">${pf.map(n => html`<i class="${U.pat(U.notePat(n))}"></i>`)}</span></a>`; })}</div></section>`)}`;
     }
     if (kind === 'o') {
-      const o = kb.origins[id]; if (!o) return learn(['origins']);
-      return html`<div class="lbl">${o.continent}</div><h1 class="title big">${id}</h1>
+      const o = kb.origins[id]; if (!o) return learnPage(['origins']);
+      return html`<div class="lbl" data-nospeak>${o.continent}</div><h1 class="title big">${id}</h1>
         <p class="lead">${o.primer}</p>${noteChips(o.profile || [])}
         <section class="sec"><div class="lbl">AT A GLANCE</div><div class="kvs"><div class="kv"><span class="lbl">Regions</span><span>${(o.subregions || []).join(', ')}</span></div><div class="kv"><span class="lbl">Altitude</span><span>${o.altitude}</span></div><div class="kv"><span class="lbl">Harvest</span><span>${o.harvest}</span></div><div class="kv"><span class="lbl">Processes</span><span>${(o.processes || []).join(', ')}</span></div><div class="kv"><span class="lbl">Varieties</span><span>${(o.varieties || []).join(', ')}</span></div></div></section>
         ${o.lookFor ? tsec('WHAT TO LOOK FOR', '', html`<p class="prose-p">${o.lookFor}</p>`) : ''}${o.brewTip ? tsec('BREWING TIP', '', html`<p class="prose-p">${o.brewTip}</p>`) : ''}
-        ${(o.neighbours || []).length ? html`<section class="sec"><div class="lbl">NEIGHBOURS</div><div class="chips">${o.neighbours.map(n => html`<a class="chip" href="#/learn/o/${encodeURIComponent(n)}">${n}</a>`)}</div></section>` : ''}${yours(c, b => I().hasOrigin(b, id))}`;
+        ${(o.neighbours || []).length ? html`<section class="sec" data-nospeak><div class="lbl">NEIGHBOURS</div><div class="chips">${o.neighbours.map(n => html`<a class="chip" href="#/learn/o/${encodeURIComponent(n)}">${n}</a>`)}</div></section>` : ''}${yours(c, b => I().hasOrigin(b, id))}`;
     }
     if (kind === 'processes') return html`<h1 class="title">Processes</h1><p class="lede">What happens to the fruit changes the cup.</p><div class="list">${Object.entries(kb.processes).map(([k, v], i) => row('#/learn/p/' + encodeURIComponent(k), String(i + 1).padStart(2, '0'), k, v.summary))}</div>`;
     if (kind === 'p') {
-      const p = kb.processes[id]; if (!p) return learn(['processes']);
-      return html`${p.aka && p.aka.length ? html`<div class="lbl">ALSO CALLED ${p.aka.join(', ').toUpperCase()}</div>` : ''}<h1 class="title big">${id}</h1><p class="lead">${p.summary}</p>
+      const p = kb.processes[id]; if (!p) return learnPage(['processes']);
+      return html`${p.aka && p.aka.length ? html`<div class="lbl">Also called ${p.aka.join(', ')}</div>` : ''}<h1 class="title big">${id}</h1><p class="lead">${p.summary}</p>
         ${tsec('IN THE CUP', '', html`<p class="prose-p">${p.cupEffect}</p>${noteChips(p.notes || [])}`)}${tsec('BREWING TIP', '', html`<p class="prose-p">${p.brewTip}</p>`)}${yours(c, b => I().hasProcess(b, id))}`;
     }
-    if (kind === 'varieties') return html`<h1 class="title">Varieties</h1><p class="lede">The coffee plant's family tree.</p>${Object.entries(kb.varieties).map(([k, v]) => tsec(v.lineage ? v.lineage.toUpperCase() : 'VARIETY', k, html`<p class="prose-p">${v.summary} ${v.cup}</p>`))}`;
-    if (kind === 'glossary') return html`<h1 class="title">Troubleshooting</h1><p class="lede">What each problem usually means, and what to try.</p>${['taste', 'flow', 'strength'].map(g => html`<section class="sec tight"><div class="lbl">${g.toUpperCase()}</div>${kb.issues.filter(x => x.group === g).map(x => html`<details class="disc"><summary><b>${x.label}</b>${icon('down')}</summary><div class="lbl sub">COMMON CAUSES</div><ul class="tight">${x.causes.map(t => html`<li>${t}</li>`)}</ul><div class="lbl sub">TRY</div><ul class="tight">${x.fixes.map(t => html`<li>${t}</li>`)}</ul></details>`)}</section>`)}`;
+    if (kind === 'varieties') return html`<h1 class="title">Varieties</h1><p class="lede">The coffee plant's family tree.</p>${Object.entries(kb.varieties).map(([k, v]) => tsec(v.lineage || 'VARIETY', k, html`<p class="prose-p">${v.summary} ${v.cup}</p>`))}`;
+    if (kind === 'glossary') return html`<h1 class="title">Troubleshooting</h1><p class="lede">What each problem usually means, and what to try.</p>${['taste', 'flow', 'strength'].map(g => html`<section class="sec tight"><div class="lbl">${g.toUpperCase()}</div>${kb.issues.filter(x => x.group === g).map(x => html`<details class="disc"><summary><b>${x.label}</b>${icon('down')}</summary><div class="lbl sub">COMMON CAUSES</div><ul class="tight">${x.causes.map(t => html`<li>${t}</li>`)}</ul><div class="lbl sub">Try</div><ul class="tight">${x.fixes.map(t => html`<li>${t}</li>`)}</ul></details>`)}</section>`)}`;
     const tab = learnTab(), tabs = [['reads', 'READS'], ['atlas', 'ATLAS'], ['guides', 'GUIDES']];
     return html`<h1 class="title">Learn</h1><p class="lede">Short reads for curious brewers.</p>
       <div class="learnseg"><div class="seg three" role="group" aria-label="Learn sections">${tabs.map(([k, l]) => html`<button type="button" data-act="learn-tab" data-v="${k}" aria-pressed="${tab === k}">${l}</button>`)}</div></div>

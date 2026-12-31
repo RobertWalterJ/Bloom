@@ -37,6 +37,9 @@
     heart: '<path d="M12 20s-8-4.500-8-11a4.500 4.500 0 0 1 8-2.800A4.500 4.500 0 0 1 20 9c0 6.500-8 11-8 11z"/>',
     download: '<path d="M12 3v12M7 10.500l5 5 5-5M5 20h14"/>', globe: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18"/>', check: '<path d="M5 12.500l4.500 4.500L19 7"/>',
     wake: '<rect x="7" y="3" width="10" height="18" rx="2"/><path d="M11 18h2M3 9v6M21 9v6"/>', minus: '<path d="M5 12h14"/>',
+    listen: '<path d="M4 14v-2a8 8 0 0 1 16 0v2"/><path d="M4 14h4v6H4zM16 14h4v6h-4z"/>',
+    voice: '<path d="M4 9h4l5-4v14l-5-4H4z"/><path d="M16.500 9v6M20 7v10"/>',
+    prev: '<path d="M6 5v14M18 5l-9 7 9 7z"/>', next: '<path d="M18 5v14M6 5l9 7-9 7z"/>',
     lap: '<path d="M5 21V4M5 4h12l-2 4 2 4H5"/>', stop: '<rect x="6" y="6" width="12" height="12" rx="1"/>'
   };
   const icon = name => raw('<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">' + (P[name] || '') + '</svg>');
@@ -81,7 +84,7 @@
   function placeToasts() {
     const top = stack[stack.length - 1]; let clear = 0;
     if (top) { const f = $('footer', top.s.el); clear = f ? f.offsetHeight : 0; }
-    else [$('.actionbar'), $('.tabbar')].forEach(m => { if (m && m.offsetHeight) clear = Math.max(clear, innerHeight - m.getBoundingClientRect().top); });
+    else [$('.actionbar'), $('.lbar'), $('.tabbar')].forEach(m => { if (m && m.offsetHeight) clear = Math.max(clear, innerHeight - m.getBoundingClientRect().top); });
     const taken = $$(top ? '.body .btn' : '#main .btn, #main .acts button', top ? top.s.el : document)
       .map(b => b.getBoundingClientRect()).filter(r => r.width && r.height && r.bottom > 0 && r.top < innerHeight);
     const roof = $('#topbar') ? Math.max(0, $('#topbar').getBoundingClientRect().bottom) : 0;

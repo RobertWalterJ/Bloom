@@ -195,7 +195,7 @@
     const t = e.target.closest && e.target.closest('button,a[href],summary,[role=switch],[role=button]'); if (!t || t.disabled) return;
     const q = e.target.closest(QUIET);
     if (q) { const n = DACT[q.dataset.act] || (q.matches('[data-tt],[data-bs]') && 'step'); if (n) api.play(n); return; }
-    api.play('tap');
+    if (!(B.listen && B.listen.speaking())) api.play('tap'); /* no key clicks over a voice */
   }, true);
   document.addEventListener('detent', e => {
     if (e.detail.key === 'sndvol') api.setVolume(e.detail.index);

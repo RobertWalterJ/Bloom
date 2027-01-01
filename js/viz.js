@@ -1,4 +1,4 @@
-/* Bloom charts that explain rather than count: the taste map (two-ring sunburst of flavour families and notes), where your favourites sit, and a bag's dial-in story.
+/* Bloom charts that explain rather than count: the taste map (two-ring sunburst of flavour families and notes), the flavour compass, and a bag's dial-in story.
    Hand-rolled SVG in the duotone language: ink, paper and 1-bit patterns. Uses only Bloom's own flavour taxonomy (kb.js). */
 (function () {
   'use strict';
@@ -80,47 +80,41 @@
     return html`<p class="takeaway">${say}</p>${sunburst(t, one ? zoom : '')}<div class="chips tmlist" role="group" aria-label="Taste map as a list">${chips}</div>`;
   }
 
-  /* ---------- where your favourites sit: roast across, strength (or acidity) up, dot size is the bag's coffee score ---------- */
-  const ROASTS = ['light', 'medium-light', 'medium', 'medium-dark', 'dark'];
-  function favPoints(c) {
+  /* ---------- flavour compass: fruit and flowers to the left, chocolate and nut to the right, liked more at the top. One dot per bag. ---------- */
+  const SIDE = { Fruity: -1, Floral: -1, 'Sour & fermented': -1, Sweet: 1, 'Nutty & cocoa': 1, Spice: 1, Roasted: 1 };
+  /* each note once per bag: the ones printed on it and the ones tasted. Roast and staleness signals never place a bag. */
+  function compassPoints(c) {
     const by = new Map(); c.rated.forEach(b => (by.get(b.beanId) || by.set(b.beanId, []).get(b.beanId)).push(b));
     const pts = [];
     by.forEach((cs, id) => {
       const bean = c.bean(id); if (!bean) return;
-      const ac = cs.map(b => (b.attrs && b.attrs.acidity) || (b.jar && b.jar.acidity != null ? 3 + b.jar.acidity * 1.5 : null)).filter(v => v != null);
-      const ratios = cs.map(b => +b.ratio || (b.doseG ? b.waterG / b.doseG : 0)).filter(Boolean);
-      pts.push({ id, name: bean.name, roast: ROASTS.indexOf(bean.roastLevel), acid: ac.length ? I().mean(ac) : null, ratio: ratios.length ? I().mean(ratios) : null, score: I().bagCoffee(cs.map(b => b.rating)), cups: cs.length });
+      const notes = new Map();
+      (bean.bagNotes || []).concat(cs.flatMap(b => [...I().tastedSet(b)].filter(n => !I().defectOf(n, bean)))).forEach(n => { const l = I().noteLabel(n); notes.set(l.toLowerCase(), l); });
+      const sides = [...notes.values()].map(n => SIDE[I().familyOf(n).family]).filter(Boolean); if (!sides.length) return;
+      pts.push({ id, name: bean.name, x: I().mean(sides), score: I().bagCoffee(cs.map(b => b.rating)), cups: cs.length, tossed: bean.status === 'tossed' });
     });
     return pts;
   }
-  function favMap(c) {
-    /* a tossed bag is not one to shop for again: it is left off, so it can never sit in or stretch the zone */
-    const every = favPoints(c), tossed = every.filter(p => (c.bean(p.id) || {}).status === 'tossed').length;
-    let pts = every.filter(p => (c.bean(p.id) || {}).status !== 'tossed');
-    const cups = pts.reduce((s, p) => s + p.cups, 0);
-    const useAcid = pts.filter(p => p.acid != null).length >= MIN_BAGS && pts.every(p => p.acid != null);
-    pts = pts.filter(p => (useAcid ? p.acid != null : p.ratio != null));
-    if (pts.length < MIN_BAGS) { const k = MIN_BAGS - pts.length; return html`<p class="takeaway">${k} more rated ${k === 1 ? 'bag' : 'bags'} to draw where your favourites sit.</p>${tossed ? html`<p class="small muted">Tossed bags are left off.</p>` : ''}`; }
-    /* y grows upward: fuller (a smaller ratio) or brighter sits high */
-    const val = p => (useAcid ? p.acid : -p.ratio);
-    let lo = Math.min(...pts.map(val)), hi = Math.max(...pts.map(val)); const pad = Math.max((hi - lo) * 0.2, useAcid ? 0.5 : 0.8); lo -= pad; hi += pad;
-    const unknown = pts.some(p => p.roast < 0), cols = unknown ? 6 : 5, L = 34, R = 8, T = 12, H = 270, W = 360, cw = (W - L - R) / cols;
-    const X = p => L + cw * ((p.roast < 0 ? 5 : p.roast) + 0.5), Y = p => T + (hi - val(p)) / (hi - lo) * (H - T);
-    const at0 = pts.map(p => ({ p, x: X(p), y: Y(p), r: Math.max(5, Math.min(13, 5 + (p.score - 2.5) * 4)) }));
-    /* bags that would sit on each other are spread inside their own roast column (never into the next), then, only if the column is full, a little up or down */
+  function compass(c) {
+    const every = compassPoints(c), tossed = every.filter(p => p.tossed).length, pts = every.filter(p => !p.tossed);
+    const off = tossed ? ' · ' + plural(tossed, 'tossed bag') + ' left off' : '';
+    if (pts.length < MIN_BAGS) { const k = MIN_BAGS - pts.length; return html`<p class="takeaway">${k} more rated ${k === 1 ? 'bag' : 'bags'} with flavour notes to draw your compass.</p>${tossed ? html`<p class="small muted">Tossed bags are left off.</p>` : ''}`; }
+    const cups = pts.reduce((s, p) => s + p.cups, 0), L = 30, R = 10, T = 12, H = 262, W = 360;
+    let lo = Math.min(...pts.map(p => p.score)), hi = Math.max(...pts.map(p => p.score)); const pad = Math.max((hi - lo) * 0.2, 0.4); lo -= pad; hi += pad;
+    const X = v => L + 16 + (v + 1) / 2 * (W - L - R - 32), Y = v => T + (hi - v) / (hi - lo) * (H - T - 14);
+    const at0 = pts.map(p => ({ p, x: X(p.x), y: Y(p.score), r: 7 }));
+    /* bags that would sit on each other are nudged apart, mostly sideways so that height still reads as liking */
     at0.sort((a, b) => b.p.score - a.p.score).forEach((d, i) => {
-      const x0 = d.x, y0 = d.y, half = cw / 2;
-      const clear = (x, y) => Math.abs(x - x0) <= half - d.r - 1 && y - d.r >= 0 && y + d.r <= H && at0.slice(0, i).every(o => Math.hypot(o.x - x, o.y - y) >= o.r + d.r + 2);
+      const x0 = d.x, y0 = d.y, clear = (x, y) => x - d.r >= L + 2 && x + d.r <= W - R && y - d.r >= 0 && y + d.r <= H && at0.slice(0, i).every(o => Math.hypot(o.x - x, o.y - y) >= o.r + d.r + 2);
       const near = [];
-      for (let dy = -36; dy <= 36; dy += 6) for (let dx = -30; dx <= 30; dx += 6) near.push([dx, dy, Math.abs(dx) + Math.abs(dy) * 2.5]);
+      for (let dy = -24; dy <= 24; dy += 6) for (let dx = -48; dx <= 48; dx += 6) near.push([dx, dy, Math.abs(dx) + Math.abs(dy) * 2.5]);
       const spot = near.sort((a, b) => a[2] - b[2]).find(k => clear(x0 + k[0], y0 + k[1]));
       if (spot) { d.x = x0 + spot[0]; d.y = y0 + spot[1]; }
     });
     const best = Math.max(...pts.map(p => p.score)), sweet = at0.filter(d => d.p.score >= best - 0.4);
-    const sx0 = Math.max(L, Math.min(...sweet.map(d => d.x)) - 22), sx1 = Math.min(W - R, Math.max(...sweet.map(d => d.x)) + 22), sy0 = Math.max(T - 8, Math.min(...sweet.map(d => d.y)) - 22), sy1 = Math.min(H, Math.max(...sweet.map(d => d.y)) + 22);
-    let g = `<rect class="zone" x="${f1(sx0)}" y="${f1(sy0)}" width="${f1(sx1 - sx0)}" height="${f1(sy1 - sy0)}" rx="4"/><line class="base" x1="${L}" x2="${W - R}" y1="${H}" y2="${H}"/><line class="base" x1="${L}" x2="${L}" y1="${T - 8}" y2="${H}"/>`;
-    for (let i = 1; i < cols; i++) g += `<line class="col" x1="${f1(L + cw * i)}" x2="${f1(L + cw * i)}" y1="${T - 8}" y2="${H}"/>`;
-    /* a label stays beside its own dot (right, left, above or below); further out it gets a leader line; where neither is clear it is left off (the dot still names its bag) */
+    const sx0 = Math.max(L, Math.min(...sweet.map(d => d.x)) - 18), sx1 = Math.min(W - R, Math.max(...sweet.map(d => d.x)) + 18), sy0 = Math.max(0, Math.min(...sweet.map(d => d.y)) - 18), sy1 = Math.min(H, Math.max(...sweet.map(d => d.y)) + 18);
+    let g = `<rect class="zone" x="${f1(sx0)}" y="${f1(sy0)}" width="${f1(sx1 - sx0)}" height="${f1(sy1 - sy0)}" rx="4"/><line class="base" x1="${L}" x2="${W - R}" y1="${H}" y2="${H}"/><line class="base" x1="${L}" x2="${L}" y1="0" y2="${H}"/><line class="col" x1="${f1(X(0))}" x2="${f1(X(0))}" y1="0" y2="${H}"/>`;
+    /* a label stays beside its own dot; further out it gets a leader line; where neither is clear it is left off (the dot still names its bag) */
     const boxes = at0.map(d => [d.x - d.r, d.y - d.r, d.x + d.r, d.y + d.r]);
     const hit = b => b[0] < L + 2 || b[2] > W - 2 || b[1] < 0 || b[3] > H - 2 || boxes.some(o => b[0] < o[2] && b[2] > o[0] && b[1] < o[3] && b[3] > o[1]);
     const gap = (o, b) => Math.hypot(Math.max(b[0] - o.x, 0, o.x - b[2]), Math.max(b[1] - o.y, 0, o.y - b[3])) - o.r;
@@ -133,17 +127,12 @@
       if (!ok) { ok = [16, 30].flatMap(spots).find(k => !hit(box(k))); if (ok) { const b = box(ok), x = Math.max(b[0], Math.min(b[2], d.x)), y = Math.max(b[1], Math.min(b[3], d.y)), len = Math.hypot(x - d.x, y - d.y) || 1; lead = `<line class="lead" x1="${f1(d.x + (x - d.x) / len * d.r)}" y1="${f1(d.y + (y - d.y) / len * d.r)}" x2="${f1(x)}" y2="${f1(y)}"/>`; } }
       if (ok) { boxes.push(box(ok)); d.label = `${lead}<text class="nm" x="${f1(ok[1])}" y="${f1(ok[2])}" text-anchor="${ok[0]}">${esc(t)}</text>`; }
     });
-    g += at0.map(d => `<a href="#/bean/${encodeURIComponent(d.p.id)}" class="fd" aria-label="${esc(d.p.name)}: ${n1(d.p.score)} out of 5 over ${plural(d.p.cups, 'cup')}"><circle class="hit" cx="${f1(d.x)}" cy="${f1(d.y)}" r="18"/><circle class="dot${d.p.score >= best - 0.4 ? ' top' : ''}" cx="${f1(d.x)}" cy="${f1(d.y)}" r="${f1(d.r)}"/>${d.label || ''}</a>`).join('');
-    const xl = ['LIGHT', '', 'MEDIUM', '', 'DARK'].concat(unknown ? ['?'] : []);
-    g += xl.map((t, i) => (t ? `<text class="ax" x="${f1(L + cw * (i + 0.5))}" y="${H + 16}" text-anchor="middle">${t}</text>` : '')).join('');
-    const ends = useAcid ? ['BRIGHT', 'FLAT'] : ['FULLER', 'LIGHTER'];
-    g += `<text class="ax" transform="translate(13 ${T - 6}) rotate(-90)" text-anchor="end">${ends[0]}</text><text class="ax" transform="translate(13 ${H - 4}) rotate(-90)" text-anchor="start">${ends[1]}</text>`;
-    const rs = [...new Set(sweet.map(d => d.p.roast).filter(r => r >= 0))].sort(), rn = r => (KB().roastLevels[ROASTS[r]] || { label: ROASTS[r] }).label.toLowerCase();
-    const where = rs.length ? (rs.length === 1 ? rn(rs[0]) + ' roasts' : rn(rs[0]) + ' to ' + rn(rs[rs.length - 1]) + ' roasts') : 'no noted roast level';
-    const y = I().mean(sweet.map(d => val(d.p))), all = I().mean(pts.map(val)), lean = y - all > (useAcid ? 0.3 : 0.25) ? (useAcid ? 'brighter' : 'brewed fuller') : all - y > (useAcid ? 0.3 : 0.25) ? (useAcid ? 'softer' : 'brewed lighter') : '';
-    return html`<p class="takeaway">Shop the shaded zone: your favourites sit at ${where}${lean ? ', ' + lean + ' than your average' : ''}.</p>
-      ${raw(`<svg class="fmap" viewBox="0 0 ${W} ${H + 26}" role="group" aria-label="Your bags by roast and ${useAcid ? 'acidity' : 'strength'}. Bigger dots scored higher.">${g}</svg>`)}
-      <p class="lbl ccount">${plural(pts.length, 'bag')} · ${plural(cups, 'rated cup')}${cups < 12 || pts.length < 4 ? ' · early read' : ''} · bigger dot, better score${tossed ? ' · ' + plural(tossed, 'tossed bag') + ' left off' : ''}</p>`;
+    g += at0.map(d => `<a href="#/bean/${encodeURIComponent(d.p.id)}" class="fd" aria-label="${esc(d.p.name)}: ${n1(d.p.score)} out of 5 over ${plural(d.p.cups, 'cup')}"><circle class="hit" cx="${f1(d.x)}" cy="${f1(d.y)}" r="18"/><circle class="dot${d.p.score >= best - 0.4 ? ' top' : ''}" cx="${f1(d.x)}" cy="${f1(d.y)}" r="${d.r}"/>${d.label || ''}</a>`).join('');
+    g += `<text class="ax" x="${L}" y="${H + 16}">FRUIT, FLOWERS</text><text class="ax" x="${W - R}" y="${H + 16}" text-anchor="end">CHOCOLATE, NUT</text><text class="ax" transform="translate(16 ${T}) rotate(-90)" text-anchor="end">LIKED MORE</text>`;
+    const m = I().mean(sweet.map(d => d.p.x));
+    const say = m < -0.2 ? 'Your favourites sit on the fruity side.' : m > 0.2 ? 'Your favourites sit on the chocolate and nut side.' : 'Your favourites sit in the middle: fruit and chocolate both.';
+    return html`<p class="takeaway">${say}</p>${raw(`<svg class="fmap compass" viewBox="0 0 ${W} ${H + 24}" role="group" aria-label="Your bags by flavour direction and how much you liked them. ${esc(say)}">${g}</svg>`)}
+      <p class="lbl ccount">${plural(pts.length, 'bag')} · ${plural(cups, 'rated cup')}${cups < 12 || pts.length < 4 ? ' · early read' : ''}${off}</p>`;
   }
 
   /* ---------- a bag's dial-in story: score cup by cup, a mark wherever the recipe changed, a ring on the dialled-in cup ---------- */
@@ -183,5 +172,5 @@
     return html`<div class="dstory"><p class="takeaway">${say}</p>${raw(`<svg class="chart story" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(desc)}">${g}</svg>`)}<p class="lbl ccount">${plural(cups.length, 'rated cup')}, oldest to newest</p></div>`;
   }
 
-  B.viz = { taste, tasteMap, favMap, favPoints, dialStory, changes };
+  B.viz = { taste, tasteMap, compass, compassPoints, dialStory, changes };
 })();

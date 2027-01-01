@@ -43,6 +43,8 @@ async function app(o = {}) {
     serviceWorkers: o.sw ? 'allow' : 'block', acceptDownloads: true, locale: 'en-CA', timezoneId: 'America/Toronto' });
   ctx.setDefaultTimeout(8000);
   if (o.init) await ctx.addInitScript(o.init);
+  /* the repo carries real Learn recordings; a spec about device voices asks for a notebook without them */
+  if (o.noAudio) await ctx.route('**/audio/manifest.json', r => r.fulfill({ status: 404, body: '' }));
   const page = await ctx.newPage(), errors = [];
   page.on('pageerror', e => errors.push(e.message));
   page.on('console', m => { if (m.type() === 'error' && !/Failed to load resource/.test(m.text())) errors.push(m.text()); });

@@ -15,7 +15,7 @@ module.exports = async L => {
   });
   const styled = d => { d.beans.forEach(b => { b.style = b.id[0] === 's' ? 'specialty' : 'everyday'; }); return d; };
   const onBrew = id => ({ last: { beanId: id, method: 'pourover', brewer: '', ml: 300, ratio: null } });
-  const sec = async (page, title) => { await L.unfold(page); const s = page.locator('.isec, .iblock', { has: page.locator('.ibar', { hasText: title }) }); return (await s.count()) ? s.first().innerText() : ''; };
+  const sec = async (page, title) => { await L.unfold(page); if (title === 'SUMMARY') return text(page, '#sec-summary'); const s = page.locator('.isec, .iblock', { has: page.locator('.ibar', { hasText: title }) }); return (await s.count()) ? s.first().innerText() : ''; };
 
   await check('suggestion: house roasters and origin detail, never price alone', async () => {
     const { page } = await app();
@@ -35,11 +35,11 @@ module.exports = async L => {
   });
   await check('two profiles differ and Insights shows both, starting on the style of the bag on Brew', async () => {
     const { page } = await app({ seed: Object.assign(styled(two()), { ls: onBrew('e1') }), hash: '#/insights' });
-    let like = await sec(page, 'WHAT YOU LIKE'); has(like.toUpperCase(), 'RESTS ON 6 RATED MASS-MARKET CUPS'); has(like, '1:15'); lacks(like, 'jasmine'); has(await sec(page, 'WHAT TO LOOK FOR'), 'Brazil');
-    has(await text(page, '.perstyle'), 'SPECIALTY 4.5 · MASS MARKET 4.3'); lacks(await sec(page, 'FAVOURITE COFFEE'), 'Guji');
+    let like = await sec(page, 'SUMMARY'); has(like.toUpperCase(), 'RESTS ON 6 RATED MASS-MARKET CUPS'); has(like, '1:15'); lacks(like.toLowerCase(), 'jasmine'); has(await sec(page, 'IN THE SHOP'), 'Dark chocolate'); lacks(await sec(page, 'IN THE SHOP'), 'Jasmine');
+    has(await text(page, '.perstyle'), 'SPECIALTY 4.5 · MASS MARKET 4.3'); lacks(await sec(page, 'LEADERBOARDS'), 'Guji');
     await page.locator('.styleswitch [data-v=specialty]').first().click(); await settle(page);
-    like = await sec(page, 'WHAT YOU LIKE'); has(like.toUpperCase(), 'RATED SPECIALTY CUPS'); has(like, '1:17'); has(await sec(page, 'WHAT TO LOOK FOR'), 'Ethiopia'); lacks(await sec(page, 'LEADERBOARDS'), 'Brazil');
-    await page.locator('.styleswitch [data-v=all]').first().click(); await settle(page); has((await sec(page, 'WHAT YOU LIKE')).toUpperCase(), 'RESTS ON 12 RATED CUPS');
+    like = await sec(page, 'SUMMARY'); has(like.toUpperCase(), 'RATED SPECIALTY CUPS'); has(like, '1:17'); has(await sec(page, 'IN THE SHOP'), 'Jasmine'); lacks(await sec(page, 'LEADERBOARDS'), 'Brazil');
+    await page.locator('.styleswitch [data-v=all]').first().click(); await settle(page); has((await sec(page, 'SUMMARY')).toUpperCase(), 'RESTS ON 12 RATED CUPS');
   });
   await check('one style only: no switch, no per-style line', async () => {
     const d = styled(two()); const { page } = await app({ seed: { beans: d.beans.slice(0, 2), brews: d.brews.slice(0, 6) }, hash: '#/insights' });
@@ -108,7 +108,7 @@ module.exports = async L => {
     const few = await app({ seed: { beans: [bag], brews: [...mk(2, 1, 3, 'a'), ...mk(4, 0, 4, 'b')] }, hash: '#/insights' });
     lacks(await text(few.page), 'WHAT COSTS YOU MOST');
     const enough = await app({ seed: { beans: [bag], brews: [...mk(3, 1, 3, 'a'), ...mk(4, 0, 4, 'b')] }, hash: '#/insights' });
-    has(await sec(enough.page, 'WHAT COSTS YOU MOST'), 'Too strong costs you about 1.0 points (3 cups, against 4 just right)');
+    has(await sec(enough.page, 'WHAT GOES WRONG'), 'Too strong costs you about 1.0 points (3 cups, against 4 just right)');
   });
   const advice = async (c, o = {}) => {
     const a = await app({ seed: { beans: [spec('s1', Object.assign({ style: 'specialty' }, o))], brews: c.map((x, i) => brew('s1', Object.assign({ ago: c.length - i }, x))) } });
@@ -156,7 +156,7 @@ module.exports = async L => {
       const snap = async (n, o) => { await settle(page, 450); await page.screenshot(Object.assign({ path: path.join(dir, n + '__400-' + theme + '.png') }, o)); };
       await snap('brew');
       await go(page, '#/insights');
-      for (const st of ['specialty', 'everyday', 'all']) { await page.locator('.styleswitch [data-v=' + st + ']').first().click(); await settle(page); await page.locator('.iblock', { has: page.locator('.ibar', { hasText: 'WHAT YOU LIKE' }) }).screenshot({ path: path.join(dir, 'like-' + st + '__400-' + theme + '.png') }); }
+      for (const st of ['specialty', 'everyday', 'all']) { await page.locator('.styleswitch [data-v=' + st + ']').first().click(); await settle(page); await page.locator('#sec-shop').screenshot({ path: path.join(dir, 'like-' + st + '__400-' + theme + '.png') }); }
       await go(page, '#/'); await page.click('#b-banner [data-act=rate-now]'); await snap('quick-closed');
       await page.click('.sheet [data-jartoggle]'); await snap('quick-open'); await page.click('.sheet [data-jartoggle]'); await back(page);
       await go(page, '#/bean/e1'); await L.unfold(page); await page.locator('.stylepick').scrollIntoViewIfNeeded(); await snap('bag-page');

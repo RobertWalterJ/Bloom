@@ -143,7 +143,7 @@ Use it for the quiet moments only:
 
 ## 9. Focus rules (v19, override earlier sections where they conflict)
 
-- **One job, one hero.** Each screen answers one question. Brew: how much and when (the dose). Quick sheet: how was it (score, then time). Insights: how am I doing and what next. Shelf: which bag. Bag page: what is this coffee and how do I brew it best.
+- **One job, one hero.** Each screen answers one question. Brew: how much and when (the dose). Quick sheet: how was it (score, then time). Insights: what to get next, read standing in a shop. Shelf: which bag. Bag page: what is this coffee and how do I brew it best.
 - **One line of context.** Brew has exactly one contextual line under the method chip, in one slot so the dose does not move. Priority: dial-in or adjusted, starting point, your taste, home-grinder setting, bloom note, grind. Tapping it opens the sheet that holds the rest.
 - **Depth is one tap away.** Anything not needed for the daily loop sits in a closed row or group with a plain label and a few words of what is inside. A group a person fills in opens itself when it holds an answer and stays as they left it.
 - **Methodology** goes behind a small `How this works` link. Cup counts, early read and confidence stay visible.
@@ -152,7 +152,7 @@ Use it for the quiet moments only:
 - **Add by removing.** A new element on a main screen takes the place of another or goes in a fold.
 
 ### Insights charts
-- Order: score ring and next change; taste map and What you like (open); then numbered drill-in rows, which include What to look for, the favourites map and the range tracks. Chart text renders at 11 px or more.
+- Order: summary sentence (with a small score ring and next change), In the shop, Your roasters, Try something new (all open); then Fine-tuning: one segmented style switch and numbered drill-in rows (taste map, flavour compass and the rest). Chart text renders at 11 px or more.
 - Every chart has one plain takeaway line and its cup count, and reads as a sentence when there is too little data. No radar charts, no vanity counts.
 - Hand-rolled SVG, no libraries (`js/viz.js`). Flavour families are patterns with a text label. The taste map uses Bloom's own flavour taxonomy from `kb.js`; do not copy the SCA/WCR wheel (CC BY-NC-ND).
 - Red marks only the current cup.

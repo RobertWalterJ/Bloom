@@ -32,7 +32,7 @@ module.exports = async L => {
     has(l.join('|'), 'Average cup 3.3 out of 5, over 7 cups'); has(l.join('|'), 'Highest cup 4.5'); has(l.join('|'), '29 per cent of your last 7');
   });
   await check('favourite coffee: best-half bag score, adjusted value, early reads listed after', async () => {
-    const t = await sec(page, 'FAVOURITE COFFEE'); has(t, 'Alpha'); has(t, 'ADJUSTED 3.9'); has(t, '3.5'); has(t.toUpperCase(), 'AVG OVER 4 CUPS'); has(t.toUpperCase(), 'EARLY READ'); has(t, '3.4'); has(t, '3.1');
+    const t = await sec(page, 'LEADERBOARDS'); has(t, 'Alpha'); has(t, 'ADJUSTED 3.9'); has(t, '3.5'); has(t.toUpperCase(), 'AVG OVER 4 CUPS'); has(t.toUpperCase(), 'EARLY READ'); has(t, '3.4'); has(t, '3.1');
     eq(await page.evaluate(() => [Bloom.insights.bagCoffee([2, 3, 4.5, 4.5]), Bloom.insights.bagCoffee([3, 3.5]), Bloom.insights.bagCoffee([1, 2, 3, 4, 5, 5, 5, 5])]), [4.5, 3.5, 5]);
   });
   await check('leaderboards: origins, processes, roasters, roast', async () => {
@@ -56,26 +56,25 @@ module.exports = async L => {
     });
     eq([r[0], r[2]], ['claim', 'tracking']); has(r[1], '10 to 12 days after roast (4 cups across 2 bags)');
   });
-  await check('what you like: n, bags, confidence "fair"', async () => {
-    const t = await sec(page, 'WHAT YOU LIKE'); has(t.toUpperCase(), 'RESTS ON 7 RATED CUPS · 3 BAGS · FAIR'); has(t, 'washed Ethiopian'); has(t, 'light roasts');
+  await check('summary: flavour first, with cups, bags and a confidence word', async () => {
+    const t = await text(page, '#sec-summary'); has(t.toUpperCase(), 'RESTS ON 7 RATED CUPS · 3 BAGS · FAIR'); lacks(await text(page, '.taste1'), 'Ethiopia'); has(await text(page, '.taste1'), 'cups are brewed around 1:16.5 at 95 °C');
   });
-  await check('what to look for: origin with its count', async () => { const t = await sec(page, 'WHAT TO LOOK FOR'); has(t, 'Ethiopia (4 cups, one bag so far)'); has(t, 'Washed (4 cups, one bag so far)'); });
   await check('notes check: 63% hit rate, stale and roasty signals, printed notes never flagged', async () => {
     const t = await sec(page, 'NOTES CHECK'); has(t, 'about 63%'); has(t, 'Cardboard on day 30: likely staleness, not your brew.'); has(t, 'Ashy on day 35'); lacks(t, 'Smoky');
   });
   await check('signals never count as liked notes', async () => { const n = await page.evaluate(() => { const S = Bloom.app.state; return Bloom.insights.palate(S.brews, S.beans).notes.map(x => x.key); }); assert(!n.includes('Cardboard') && !n.includes('Ashy'), n.join()); });
   await check('no "palate" wording anywhere in Insights', async () => { const t = (await page.locator('#main').innerHTML()).replace(/<[^>]+>/g, ' '); assert(!/palate/i.test(t), (t.match(/.{40}palate.{40}/i) || [''])[0]); });
-  await check('this bag and best pour over lead', async () => {
-    const titles = await page.locator('.isec .ibar').allInnerTexts(); has(titles[0], 'YOUR BEST POUR OVER'); has(titles[1], 'THIS BAG'); has(await sec(page, 'THIS BAG'), '4 rated cups, averaging 3.5');
-    has(await sec(page, 'YOUR BEST POUR OVER'), 'averaged 4.5');
+  await check('fine-tuning rows are numbered; this bag and the best pour over sit under what your cups say', async () => {
+    const titles = await page.locator('.isec .ibar').allInnerTexts();
     eq(titles.map(x => x.slice(0, 2)), titles.map((x, i) => String(i + 1).padStart(2, '0')), 'numbering');
+    const t = await sec(page, 'WHAT YOUR CUPS SAY'); has(t, '4 rated cups, averaging 3.5'); has(t, 'averaged 4.5');
   });
   await check('contributors open a chart', async () => { await page.locator('[data-act=ins-open]').first().click(); await settle(page); eq(await count(page, '.cexp svg') > 0, true); });
-  await check('roaster note drafted from cups', async () => { await page.locator('[data-act=roaster-note]').first().click(); const v = await page.inputValue('#rn'); has(v, 'Hi The Hub team'); has(v, '4 times'); });
+  await check('roaster note drafted from cups', async () => { await L.unfold(page); await page.locator('[data-act=roaster-note]').first().click(); const v = await page.inputValue('#rn'); has(v, 'Hi The Hub team'); has(v, '4 times'); });
 
   const same = async (extraBeans, extraBrews) => {
     const x = await open(brews().concat(extraBrews), beans().concat(extraBeans));
-    return { s: await text(x.page, '.isum'), rings: await x.page.locator('.rings [aria-label]').evaluateAll(e => e.map(y => y.getAttribute('aria-label')).join('|')), check: await sec(x.page, 'NOTES CHECK'), wrong: await sec(x.page, 'WHAT GOES WRONG'), like: await sec(x.page, 'WHAT YOU LIKE') };
+    return { s: await text(x.page, '.isum'), rings: await x.page.locator('.rings [aria-label]').evaluateAll(e => e.map(y => y.getAttribute('aria-label')).join('|')), check: await sec(x.page, 'NOTES CHECK'), wrong: await sec(x.page, 'WHAT GOES WRONG'), like: await text(x.page, '#sec-summary') };
   };
   await check('sample data never leaks once real cups exist', async () => {
     const x = await open(); await x.page.evaluate(async () => { const s = Bloom.db.sample(); await Bloom.db.putMany('beans', s.beans); await Bloom.db.putMany('brews', s.brews); }); await L.reload(x.page); await L.unfold(x.page);

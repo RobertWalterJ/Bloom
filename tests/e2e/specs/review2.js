@@ -1,7 +1,7 @@
 'use strict';
 /* The top ten of the second design review (_shots/review2/UX-REVIEW-2.md), one or two checks each. */
 module.exports = async L => {
-  const { check, assert, eq, has, lacks, app, bean, brew, all, text, count, settle, reload, go, seed, unfold, iso } = L;
+  const { check, assert, eq, has, lacks, app, bean, brew, all, text, count, settle, back, reload, go, seed, unfold, iso } = L;
   const bag = o => bean(Object.assign({ id: 'r1', name: 'Guji Uraga', bagNotes: ['Jasmine', 'Peach', 'Black tea'], roastDate: iso(12), shopGrind: { kind: 'shop', value: 'pourover' } }, o));
   const last = id => ({ last: { beanId: id, method: 'pourover', brewer: 'V60', ml: 300, ratio: null } });
   const quick = async page => { await page.click('[data-act=brewing-now]'); await settle(page); await page.click('#main [data-act=rate-now]'); await settle(page, 500); };
@@ -53,9 +53,9 @@ module.exports = async L => {
     eq(ad.mode, 'confirm'); has(ad.evidence, '1:15.8'); has(ad.evidence, 'across your bags'); has(ad.evidence, 'Holding 1:16.7'); has(ad.evidence, 'repeat to confirm');
     await page.click('#b-card .adj'); has(await text(page, '.sheet .adjev'), 'Holding 1:16.7'); await page.click('.sheet header [data-close]'); await settle(page, 500);
     await go(page, '#/journal'); await page.click('.jrow[data-v=m9]'); await settle(page); await page.click('.sheet [data-a=save]'); await settle(page, 500);
-    has(await text(page, '.sheet .basis'), 'Holding 1:16.7'); await page.click('.sheet header [data-close]'); await settle(page, 500);
+    await page.click('.sheet [data-a=why]'); await settle(page); has(await text(page, '.sheet .basis'), 'Holding 1:16.7'); await back(page); await back(page);
     await go(page, '#/insights'); has(await text(page, '.nextc'), 'Holding 1:16.7'); await unfold(page);
-    has(await text(page, '#sec-says'), 'Holding 1:16.7'); has(await text(page, '#sec-bag'), 'Holding 1:16.7');
+    has(await text(page, '#sec-says'), 'Holding 1:16.7'); has(await text(page, '#sec-says .bagflow'), 'Next cup');
   });
   await check('3. the last cup reads as a time and a score, and is not "this cup only" when there are more', async () => {
     const { page } = await app({ seed: { beans: [bag()], brews: [1, 2].map(i => brew('r1', { id: 'l' + i, rating: 4, ago: 5 - i, totalS: 204 })) } });
@@ -71,11 +71,11 @@ module.exports = async L => {
   };
   await check('4. the style switch scopes contributors, goes-wrong, the numbers and the rest', async () => {
     const { page } = await app({ seed: styled(), hash: '#/insights' }); await unfold(page);
-    eq(await count(page, '#sec-contrib .crow:first-child .chart.track circle.pt:not(.last)'), 6, 'contributor dots');
+    eq(await count(page, '#sec-says .contribs .crow:first-child .chart.track circle.pt:not(.last)'), 6, 'contributor dots');
     has(await text(page, '#sec-numbers .isum'), '6 cups rated across 2 bags.'); eq(await count(page, '#sec-wrong'), 0, 'specialty issues shown under everyday');
-    lacks(await text(page, '#sec-contrib'), '1:17'); lacks(await text(page, '#sec-boards'), 'Ethiopia');
+    lacks(await text(page, '#sec-says .contribs'), '1:17'); lacks(await text(page, '#sec-boards'), 'Ethiopia');
     await page.locator('.styleswitch [data-v=all]').click(); await settle(page); await unfold(page);
-    eq(await count(page, '#sec-contrib .crow:first-child .chart.track circle.pt:not(.last)'), 12); eq(await count(page, '#sec-wrong'), 1);
+    eq(await count(page, '#sec-says .contribs .crow:first-child .chart.track circle.pt:not(.last)'), 12); eq(await count(page, '#sec-wrong'), 1);
   });
 
   /* 5 */
@@ -87,18 +87,19 @@ module.exports = async L => {
   const favSeed = () => {
     const beans = [['Nyeri Peaberry', 'light'], ['Huila Pitalito', 'light'], ['Cerrado Natural', 'light'], ['Sidama Bensa', 'light'], ['Kirinyaga', 'medium']].map(([name, r], i) => bag({ id: 'f' + i, name, roastLevel: r }));
     beans[2].status = 'tossed'; beans[2].endedAt = Date.now();
+    beans.forEach((b, i) => { b.bagNotes = [['Peach'], ['Caramel'], ['Walnut'], ['Jasmine', 'Cocoa'], ['Blackcurrant']][i]; });
     const scores = [4.5, 4.5, 2, 4.4, 3], ratios = [16, 16.1, 16.05, 16.2, 15];
     return { beans, brews: beans.map((b, i) => brew(b.id, { id: 'fb' + i, rating: scores[i], ratio: ratios[i], ago: i + 1 })) };
   };
-  await check('5. a tossed bag is not on the favourites map, and the legend says so', async () => {
+  await check('5. a tossed bag is not on the flavour compass, and the legend says so', async () => {
     const { page } = await app({ seed: favSeed(), hash: '#/insights' }); await unfold(page);
-    eq(await count(page, '.fmap .fd'), 4); eq(await count(page, '.fmap .fd[href="#/bean/f2"]'), 0); has((await text(page, '#sec-where')).toUpperCase(), 'TOSSED');
+    eq(await count(page, '.compass .fd'), 4); eq(await count(page, '.compass .fd[href="#/bean/f2"]'), 0); has((await text(page, '#sec-compass')).toUpperCase(), 'TOSSED');
   });
-  await check('5. every favourites label sits by its own dot', async () => {
+  await check('5. every compass label sits by its own dot', async () => {
     for (const w of [360, 400]) {
       const s = favSeed(); s.beans[2].status = 'active';
       const { page } = await app({ seed: s, hash: '#/insights' }); await page.setViewportSize({ width: w, height: 800 }); await unfold(page); await settle(page);
-      const bad = await page.evaluate(() => { const dots = [...document.querySelectorAll('.fmap .fd')].map(a => ({ a, c: a.querySelector('.dot'), t: a.querySelector('.nm'), l: a.querySelector('.lead') }));
+      const bad = await page.evaluate(() => { const dots = [...document.querySelectorAll('.compass .fd')].map(a => ({ a, c: a.querySelector('.dot'), t: a.querySelector('.nm'), l: a.querySelector('.lead') }));
         const gap = (c, b) => { const x = +c.getAttribute('cx'), y = +c.getAttribute('cy'); return Math.hypot(Math.max(b.x - x, 0, x - b.x - b.width), Math.max(b.y - y, 0, y - b.y - b.height)) - +c.getAttribute('r'); };
         return dots.filter(d => d.t && !d.l).filter(d => { const b = d.t.getBBox(), own = gap(d.c, b); return own > 8 || dots.some(o => o !== d && gap(o.c, b) < own); }).map(d => d.t.textContent); });
       eq(bad, [], 'at ' + w);
@@ -176,9 +177,9 @@ module.exports = async L => {
     await go(page, '#/bean/f0'); eq(await small(page), [], 'bag page');
     await go(page, '#/journal'); await page.click('.jrow'); await page.click('.sheet [data-a=save]'); await settle(page, 600); eq(await small(page), [], 'diagnosis');
   });
-  await check('10. Insights keeps only score, next change, taste map and what you like open', async () => {
+  await check('10. Insights opens summary, shop, roasters and one thing to try; the rest is folded', async () => {
     const { page } = await app({ seed: rich(), hash: '#/insights' });
-    eq(await page.locator('#main .iblock').evaluateAll(e => e.map(x => x.id)), ['sec-map', 'sec-like']); eq(await count(page, '.isec[open]'), 0);
-    eq(await count(page, '#sec-look.isec, #sec-where.isec, #sec-contrib.isec'), 3); eq(await count(page, '.ihead .perstyle'), 0); eq(await count(page, '.ihead .ringf'), 1);
+    eq(await page.locator('#main .iblock').evaluateAll(e => e.map(x => x.id)), ['sec-summary', 'sec-shop', 'sec-roasters', 'sec-try']); eq(await count(page, '.isec[open]'), 0);
+    eq(await count(page, '#sec-map.isec, #sec-compass.isec, #sec-boards.isec'), 3); eq(await count(page, '.ihead .perstyle, #sec-summary .perstyle'), 0); eq(await count(page, '#sec-summary .ringf'), 1);
   });
 };

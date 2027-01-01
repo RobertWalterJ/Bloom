@@ -450,7 +450,11 @@
       else if (verdict === 'balanced') text += ' That is the recipe doing its job.';
       bagNotes = { found, faint, missed, text };
     }
-    return { verdict, verdictLabel: VERDICT[verdict], headline, reasons, nextTime: next, fixed, bagNotes, grindDir, grindWhy, scores: sc, roast: roastSignals(brew, bean) };
+    /* the one short line under the verdict on the after-rating sheet; the longer headline sits behind Why */
+    const weakCup = jar.strength ? jar.strength < 0 : ratio > 16.7;
+    const short = { under: 'Not quite enough came out of the coffee.', over: 'A bit too much came out of the coffee.', uneven: 'Part of the bed gave more than the rest.', strength: weakCup ? 'Weaker than you wanted.' : 'Stronger than you wanted.',
+      fresh: days != null && days < 5 ? 'The coffee is still degassing.' : 'The coffee is past its best.', balanced: 'Keep what you did here.', unclear: 'The recipe is not the obvious suspect.' }[verdict];
+    return { short, verdict, verdictLabel: VERDICT[verdict], headline, reasons, nextTime: next, fixed, bagNotes, grindDir, grindWhy, scores: sc, roast: roastSignals(brew, bean) };
   }
 
 
@@ -971,19 +975,127 @@
     const base = C().standardBase(bean, method, brewer, settings || B.db.settings.get(), waterG);
     return { profile, ad: C().adapt(base, profile, bean) };
   }
-  /* "Next time" for the diagnosis, from the same adapt logic as the Brew screen so advice never disagrees */
-  function nextAdvice(bean, method, brews, settings, waterG, brewer) {
-    const { profile, ad } = bagAdvice(bean, method, brews, settings, waterG, brewer);
-    if (!profile) return null;
-    const out = { outcome: profile.outcomeText || '', first: '', more: [], basis: (ad ? ad.evidence : profile.evidence) || '', multi: !!(profile.evid && profile.evid.use) };
-    if (!ad) return out;
-    if (ad.mode === 'hold' && !ad.changes.length) { out.mode = 'hold'; out.first = 'Brew it the same way once more.'; return out; }
-    const lines = ad.changes.map(c => c.say);
-    out.mode = ad.mode; out.first = lines[0] || ''; out.more = lines.slice(1);
-    if (ad.drawdown) out.more.push(ad.drawdown.text + '.');
-    if (ad.nextBagNote) out.more.push(ad.nextBagNote);
-    return out;
+  /* ---------- the after-rating answer: the one thing Bloom will do next time, decided by the same adapt() as Brew ---------- */
+  const TASTE_TAGS = {
+    sour: ['ran sour', c => has(c, 'sour') || (c.jar || {}).acidity === 1], bitter: ['ran bitter', c => has(c, 'bitter') || has(c, 'astringent') || (c.jar || {}).bitterness === 1],
+    weak: ['tasted weak', c => has(c, 'weak') || (c.jar || {}).strength === -1], strong: ['tasted strong', c => has(c, 'strong') || (c.jar || {}).strength === 1],
+    slow: ['ran slow', c => flowOf(c) === 'slow'], fast: ['ran fast', c => flowOf(c) === 'fast'],
+    dry: ['had a dry patch in the bloom', c => has(c, 'dry-clumps')], gassy: ['had a gassy bloom', c => has(c, 'gassy')], flatb: ['barely bloomed', c => has(c, 'flat-bloom')]
+  };
+  const has = (c, id) => (c.issues || []).includes(id);
+  const LEVER_TAGS = { ratio: ['weak', 'strong'], temp: ['sour', 'bitter', 'slow', 'fast'], pours: ['sour', 'bitter', 'slow', 'fast'], bloom: ['dry', 'gassy', 'flatb', 'sour'] };
+  const COUNT_WORD = ['', '', 'two', 'three', 'four', 'five'];
+  function becauseOf(cups, change) {
+    for (const k of LEVER_TAGS[change.k] || []) {
+      const [word, test] = TASTE_TAGS[k]; let n = 0;
+      for (let i = cups.length - 1; i >= 0 && test(cups[i]); i--) n++;
+      if (n) return n === 1 ? 'Your last cup ' + word + '.' : 'Your last ' + (COUNT_WORD[n] || n) + ' cups ' + word + '.';
+    }
+    return change.ev ? change.ev.replace(/\.?$/, '.') : firstSentence(change.why);
+  }
+  /* o: { std: the standard recipe is chosen for this bag, tryOne }. Null where Bloom does not adjust (no bag, not pour over, nothing rated). */
+  function nextTime(bean, method, brews, settings, waterG, brewer, o) {
+    o = o || {};
+    if (!bean || !bean.id || method !== 'pourover') return null;
+    const profile = bagProfile(bean, method, brews); if (!profile) return null;
+    const ad = C().adapt(C().standardBase(bean, method, brewer, settings || B.db.settings.get(), waterG), profile, bean, { tryOne: !!o.tryOne });
+    if (!ad) return null;
+    const out = (text, reason) => ({ text, reason: reason || '', ad, profile });
+    if (o.std) return out('Next time Bloom will use the standard recipe for this bag, as you chose.');
+    const main = ad.changes.find(c => c.role === 'primary' && !c.advice), kept = ad.changes.filter(c => c.role === 'kept');
+    if (['dialled', 'confirm', 'repeat', 'settled'].includes(ad.mode)) return out(ad.summary.replace(/^Confirm /, 'Repeat ') + '.', (ad.changes[0] || {}).why);
+    /* a dialled-in bag that slipped: Brew goes back to the recipe that worked, so say that, with freshness as the thing to check */
+    const back = ad.mode === 'drifting' && !main && ad.changes.find(c => c.role === 'repeat');
+    if (back) return out(back.say, (ad.changes[0] || {}).say);
+    if (ad.mode === 'hold') return out('Next time, brew it the same way once more.', ad.headline.replace(/\s*Keep the recipe\.$/, ''));
+    if (main) {
+      const what = main.k === 'bloom' ? 'use a ' + main.label.replace(' · ', ' for ').replace(/(\d+) s$/, '$1 seconds') : 'use ' + main.label;
+      return out('Next time Bloom will ' + what + '.', ad.mode === 'try' ? main.why : becauseOf(profile.cups, main));
+    }
+    if (kept.length) return out('Next time Bloom will keep ' + list(kept.map(c => c.label)) + '.', 'It helped last time, so it stays.');
+    const first = ad.changes[0] || {};
+    return out(first.say || 'Next time, brew it the same way once more.', first.why);
   }
 
-  B.insights = { intent, styleMap, ratedStyles, styleCtx, styleProfile, penalties, dialState, dialLine, bagDial, roastBands, startFrom, bagCoffee, real, defectOf, roastSignals, roastCheck, dialSteps, recipeKey, tossLine, MIN_N, mean, r1, quantile, shrink, canon, familyOf, noteLabel, parseNotes, flowOf, bagProfile, bagAdvice, nextAdvice, evidence, cupVars, ctx, overview, favourites, topNotes, leaders, sweetSpots, freshnessCurve, issueStats, noteAccuracy, palate, discovery, bestRecipe, statsFor, hasOrigin, hasProcess, beanStats, diagnose, roasterNote, mapPoint, tastedSet, list, lc, mLabel, total };
+  /* ---------- in the shop: what to say, ask and order, from his own cups only ---------- */
+  const SUB_MANY = { Berry: 'berries', Citrus: 'citrus', 'Stone fruit': 'stone fruit', 'Dried fruit': 'dried fruit', Tropical: 'tropical fruit', Floral: 'flowers', Spice: 'spice', Vanilla: 'vanilla' };
+  const procName = p => lc(p).replace(/ process$/, '');
+  /* processes that did well across 2 or more bags, best first */
+  const goodProcesses = pal => pal.processes.filter(e => e.bags >= 2 && e.lift > -0.05 && e.mean >= 3.5).sort((a, b) => b.lift - a.lift);
+  /* one or two plain sentences about what he likes: flavour first, recipe second, origins left to the detail rows */
+  function tasteSummary(pal, best, voice) {
+    if (!pal.ready) return pal.n ? pal.need + ' more rated ' + (pal.need === 1 ? 'cup' : 'cups') + ' and Bloom can say what you like.' : 'Rate a few cups and Bloom can say what you like.';
+    const mass = voice === 'everyday', good = a => a.filter(e => e.topN >= 2 && e.lift > -0.3).sort((x, y) => y.topW - x.topW || y.lift - x.lift);
+    const fam = good(pal.families)[0], subs = good(pal.subs).slice(0, 2), proc = goodProcesses(pal)[0];
+    const bright = !mass && pal.attrs.some(a => a.key === 'acidity' && a.value >= 3.6 && a.n >= 2);
+    const words = [bright ? 'bright' : '', fam ? (mass ? MASS_ADJ[fam.key] : FAM_WORD[fam.key]) || lc(fam.key) : ''].filter(Boolean);
+    const detail = subs.map(e => SUB_MANY[e.key] || SUB_WORD[e.key] || lc(e.key));
+    const sure = pal.conf !== 'early' && pal.prior >= 3.5;
+    let one = '';
+    if (words.length || detail.length) one = (sure ? 'You love ' : 'So far you lean towards ') + (words.length ? words.join(', ') + ' cups' + (detail.length ? ': ' + list(detail) : '') : list(detail)) + (proc ? ', and ' + procName(proc.key) + ' process coffees' : '') + '.';
+    else if (proc) one = (sure ? 'You love ' : 'So far you lean towards ') + procName(proc.key) + ' process coffees.';
+    else one = 'No flavour stands out above your average yet.';
+    const two = best && best.ratio ? ' Your best cups are brewed around 1:' + (Math.round(best.ratio * 2) / 2) + (best.tempC ? ' at ' + Math.round(best.tempC) + ' °C' : '') + '.' : '';
+    return one + two;
+  }
+  /* the café grind behind his best pour overs, in the shop's own words, with the number of cups */
+  function shopGrind(c) {
+    const cups = c.rated.filter(b => b.method === 'pourover'); if (!cups.length) return null;
+    const words = b => {
+      const bean = c.bean(b.beanId), g = b.grind || {};
+      if (g.source === 'home') return '';
+      const sg = bean && bean.shopGrind, own = String(g.descriptor || '').trim();
+      let t = own || (sg ? C().shopText(sg) : g.setting != null ? 'setting ' + g.setting : '');
+      t = t.replace(/^for /i, '').replace(/\bv60\b/i, 'V60');
+      if (/^setting /.test(t) && b.brewer) t = b.brewer + ', ' + t;
+      return t ? t.charAt(0).toUpperCase() + t.slice(1) : '';
+    };
+    for (const min of [4, 3.5]) {
+      const by = new Map(); cups.filter(b => b.rating >= min).forEach(b => { const t = words(b); if (t) (by.get(t) || by.set(t, []).get(t)).push(b.rating); });
+      const top = [...by].sort((a, b) => b[1].length - a[1].length || mean(b[1]) - mean(a[1]))[0];
+      if (top) return { text: top[0], n: top[1].length };
+    }
+    return null;
+  }
+  /* 2 or 3 questions for the barista or roaster. Each appears only when his cups support it; two general ones stand in while there is little to go on. */
+  function shopQuestions(pal, fresh, notes, grind) {
+    const out = [];
+    const proc = pal.ready ? goodProcesses(pal)[0] : null;
+    if (proc && proc.lift > 0.05) { const p = procName(proc.key); out.push({ id: 'process', q: p === 'natural' || p === 'washed' ? 'Is it a natural or a washed?' : 'How was it processed?', why: p.charAt(0).toUpperCase() + p.slice(1) + ' process coffees have been your favourites (' + proc.bags + ' bags, averaging ' + r1(proc.avg) + ').' }); }
+    if (fresh && fresh.status === 'claim' && fresh.band) { const [a, b] = fresh.band; out.push({ id: 'roast', q: 'When was it roasted?', why: 'Your best cups were ' + (a === b ? a : a + ' to ' + b) + ' days off roast.' }); }
+    if (notes.length) out.push({ id: 'black', q: 'What does it taste like black?', why: 'You lean towards ' + list(notes.slice(0, 3).map(lc)) + '.' });
+    if (out.length < 2 && grind) out.push({ id: 'grind', q: 'Can you grind it for a pour over?', why: 'Ask for “' + grind.text + '”.' });
+    [{ id: 'roast', q: 'When was it roasted?', why: 'Most coffee is at its best in the first few weeks.' }, { id: 'black', q: 'What does it taste like black?', why: 'It tells you more than the label.' }]
+      .forEach(g => { if (out.length < 2 && !out.some(x => x.id === g.id)) out.push(g); });
+    return out.slice(0, 3);
+  }
+  /* recent bags by roaster, newest first: the "get the same again" list */
+  function roasterList(c) {
+    const by = new Map();
+    c.beans.forEach(bean => {
+      const cups = c.brews.filter(b => b.beanId === bean.id); if (!cups.length) return;
+      const rs = cups.filter(b => b.rating != null).map(b => b.rating), at = Math.max(...cups.map(b => b.at));
+      const name = String(bean.roaster || '').trim(), k = lc(name);
+      const g = by.get(k) || by.set(k, { roaster: name || 'Roaster not noted', at: 0, bags: [] }).get(k);
+      g.at = Math.max(g.at, at); g.bags.push({ bean, at, score: rs.length ? bagCoffee(rs) : null });
+    });
+    return [...by.values()].sort((a, b) => b.at - a.at).slice(0, 5).map(g => Object.assign(g, { bags: g.bags.sort((a, b) => b.at - a.at).slice(0, 3) }));
+  }
+  /* one thing to try, said by flavour. notes: the notes he rates highest. */
+  function trySomething(disc, pal, notes) {
+    if (!disc.length) return null;
+    const kb = KB(), subOf = n => familyOf(n).sub, liked = new Set(notes.map(subOf));
+    const usual = x => (x.type === 'origin' ? (kb.origins[x.name] || {}).profile : (kb.processes[x.name] || {}).notes) || [];
+    const overlap = x => usual(x).filter(n => liked.has(subOf(n)));
+    const x = pal ? disc.map((d, i) => ({ d, i, k: overlap(d).length })).sort((a, b) => b.k - a.k || a.i - b.i)[0].d : disc[0];
+    const match = pal ? overlap(x) : [], flav = (match.length ? match : usual(x)).slice(0, 2).map(lc);
+    const proc = pal && goodProcesses(pal)[0], o = kb.origins[x.name];
+    const p = x.type === 'origin' && proc && ((o || {}).processes || []).some(q => procName(q) === procName(proc.key)) ? procName(proc.key) + ' ' : '';
+    const what = x.type === 'process' ? 'a ' + procName(x.name) + ' process coffee' : DEMONYM[x.name] ? 'a ' + p + DEMONYM[x.name] : 'a ' + p + 'coffee from ' + x.name;
+    const title = 'Try ' + what.replace(/^a (?=[AEIOU])/, 'an ');
+    const why = flav.length ? (match.length ? 'Expect ' + list(flav) + ', like notes you rate highly.' : 'Something different: expect ' + list(flav) + '.') : firstSentence(x.reason);
+    return { item: x, title, why };
+  }
+
+  B.insights = { nextTime, tasteSummary, shopGrind, shopQuestions, roasterList, trySomething, goodProcesses, intent, styleMap, ratedStyles, styleCtx, styleProfile, penalties, dialState, dialLine, bagDial, roastBands, startFrom, bagCoffee, real, defectOf, roastSignals, roastCheck, dialSteps, recipeKey, tossLine, MIN_N, mean, r1, quantile, shrink, canon, familyOf, noteLabel, parseNotes, flowOf, bagProfile, bagAdvice, evidence, cupVars, ctx, overview, favourites, topNotes, leaders, sweetSpots, freshnessCurve, issueStats, noteAccuracy, palate, discovery, bestRecipe, statsFor, hasOrigin, hasProcess, beanStats, diagnose, roasterNote, mapPoint, tastedSet, list, lc, mLabel, total };
 })();

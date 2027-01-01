@@ -27,7 +27,7 @@ const READ = '#/learn/a/the-bloom';
 
 module.exports = async L => {
   const { check, assert, eq, has, lacks, app, text, count, settle, go, reload } = L;
-  const open = (o = {}) => app(Object.assign({ init: fake(o.voices || VOICES) }, o));
+  const open = (o = {}) => app(Object.assign({ init: fake(o.voices || VOICES), noAudio: true }, o));
   const last = page => page.evaluate(() => __tts.said[__tts.said.length - 1]);
   const said = page => page.evaluate(() => __tts.said.map(s => s.text));
   const end = async page => { await page.evaluate(() => __tts.end()); await page.waitForTimeout(450); };
@@ -171,12 +171,12 @@ module.exports = async L => {
     await p.evaluate(async () => { await (await navigator.serviceWorker.ready).unregister(); }); await p.reload(); await L.ready(p);
     await p.evaluate(async () => { await navigator.serviceWorker.register('sw.js'); await navigator.serviceWorker.ready; });
     await L.until(p, async () => !(await caches.keys()).includes('bloom-shell-v1'));
-    const keys = await p.evaluate(() => caches.keys()); assert(keys.includes('bloom-audio-v1'), keys.join()); assert(keys.includes('bloom-shell-v23'), keys.join());
+    const keys = await p.evaluate(() => caches.keys()); assert(keys.includes('bloom-audio-v1'), keys.join()); assert(keys.includes('bloom-shell-v24'), keys.join());
     /* a real recording plays through the worker, although the audio element asks for a range */
     await p.evaluate(async b64 => (await caches.open('bloom-audio-v1')).put('audio/bf_emma/ffffffffffff.ogg', new Response(Uint8Array.from(atob(b64), c => c.charCodeAt(0)), { headers: { 'content-type': 'audio/ogg' } })), fs.readFileSync(tone).toString('base64'));
     await p.mouse.click(5, 300);
     eq(await p.evaluate(() => new Promise(res => { const x = new Audio('audio/bf_emma/ffffffffffff.ogg'); x.onended = () => res('ended'); x.onerror = () => res('error'); x.play().catch(e => res(e.name)); })), 'ended');
-    const shell = await p.evaluate(async () => (await (await caches.open('bloom-shell-v23')).keys()).map(r => r.url));
+    const shell = await p.evaluate(async () => (await (await caches.open('bloom-shell-v24')).keys()).map(r => r.url));
     assert(shell.some(u => u.endsWith('js/listen.js')) && shell.some(u => u.endsWith('js/speech-text.js')), 'new files not precached'); assert(!shell.some(u => u.includes('/audio/')), 'audio precached');
   });
 

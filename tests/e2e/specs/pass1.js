@@ -96,12 +96,12 @@ module.exports = async L => {
   });
 
   /* 5. the diagnosis leads with the answer */
-  await check('diagnosis: titled "How it went", the next change is above the fold, map below', async () => {
+  await check('diagnosis: titled "How it went", the chart leads and the next change is above the fold', async () => {
     const { page } = await app({ seed: { beans: [bag], brews: [brew('c1', { rating: 2, issues: ['sour'], totalS: 100 })] }, hash: '#/journal' });
     await page.click('.jrow'); await page.click('.sheet [data-a=save]'); await settle(page, 500);
     eq(await text(page, '.sheet header h2'), 'How it went');
     const p = await page.evaluate(() => { const t = s => document.querySelector(s).getBoundingClientRect(); return { one: t('.sheet .one').bottom, map: t('.sheet .xframe').top }; });
-    assert(p.one < 600 && p.one < p.map, JSON.stringify(p));
+    assert(p.one < 700 && p.map < p.one, JSON.stringify(p));
     await page.click('.sheet [data-a=edit]'); eq(await text(page, '.sheet header h2'), 'Edit cup');
   });
 

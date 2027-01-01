@@ -31,17 +31,17 @@ module.exports = async L => {
   });
   const tasted = () => [['Peach', 'Honey'], ['Peach', 'Jasmine'], ['Caramel', 'Peach']].map((t, i) => brew('f1', { id: 'tm' + i, rating: [3, 3.5, 4][i], ago: 6 - i, tasted: t, ratio: i === 2 ? 16 : 16.7, variant: i === 2 ? 'adjusted' : 'standard' }));
   const last = { last: { beanId: 'f1', method: 'pourover', brewer: '', ml: 300, ratio: null } };
-  const insights = async (beans, brews) => (await app({ seed: { beans, brews, ls: last }, hash: '#/insights' })).page;
-  await check('Insights: the first screen at 400 x 860 shows the score, the next change and the taste map heading; rows start closed', async () => {
-    const page = await insights([bag()], tasted());
+  const insights = async (beans, brews, closed) => { const p = (await app({ seed: { beans, brews, ls: last }, hash: '#/insights' })).page; if (!closed) { await L.unfold(p); await settle(p, 100); } return p; };
+  await check('Insights: the first screen at 400 x 860 shows the summary, the next change and the start of the shop card; rows start closed', async () => {
+    const page = await insights([bag()], tasted(), true);
     eq(await text(page, '.iscore .rv'), '3.5'); has(await text(page, '.nextc'), 'FOCUS BAG'); eq(await count(page, '.isec[open]'), 0);
-    const y = await page.evaluate(() => document.querySelector('#sec-map h2').getBoundingClientRect().bottom); assert(y < 860 - 64, 'taste map heading below the fold: ' + y);
+    const y = await page.evaluate(() => document.querySelector('#sec-shop h2').getBoundingClientRect().bottom); assert(y < 860 - 64, 'shop heading below the fold: ' + y);
     await page.click('#sec-boards > summary'); await page.click('[data-act=ins-board][data-v=roast]'); await settle(page); eq(await count(page, '#sec-boards[open]'), 1, 'closed by a re-render');
   });
   await check('taste map: draws arcs for families and notes, zooms on a family and back out from the centre', async () => {
     const page = await insights([bag()], tasted());
-    eq(await count(page, '.tmap .fa'), 3, 'families'); eq(await count(page, '.tmap .na'), 4, 'notes'); has(await text(page, '#sec-map .takeaway'), '3 cups with notes');
-    await page.click('.tmlist [data-v=Fruity]'); await settle(page); eq(await count(page, '.tmap .fa'), 1); eq(await count(page, '.tmap .na'), 1); has(await text(page, '#sec-map .takeaway'), 'peach leads (3 cups)');
+    eq(await count(page, '.tmap .fa'), 3, 'families'); eq(await count(page, '.tmap .na'), 4, 'notes'); has(await text(page, '#sec-map .takeaway >> nth=0'), '3 cups with notes');
+    await page.click('.tmlist [data-v=Fruity]'); await settle(page); eq(await count(page, '.tmap .fa'), 1); eq(await count(page, '.tmap .na'), 1); has(await text(page, '#sec-map .takeaway >> nth=0'), 'peach leads (3 cups)');
     await page.click('.tmap .tc'); await settle(page); eq(await count(page, '.tmap .fa'), 3);
     await page.locator('.tmap .na[data-note=Honey]').dispatchEvent('click'); await settle(page); eq(await page.getAttribute('.tmap .fa', 'data-fam'), 'Sweet');
   });
@@ -49,16 +49,17 @@ module.exports = async L => {
     const page = await insights([bag()], cups()); eq(await count(page, '.tmap'), 0); has(await text(page, '#sec-map'), 'Add what you taste');
     const one = await insights([bag()], tasted().slice(0, 1).concat(cups().slice(0, 2))); eq(await count(one, '.tmap'), 0); has(await text(one, '#sec-map'), '2 more rated cups with tasting notes');
   });
-  await check('favourites map: one dot per rated bag with 3 or more bags, a sentence otherwise', async () => {
-    const beans = ['light', 'medium', 'dark', 'light'].map((r, i) => bean({ id: 'm' + i, name: 'Map ' + i, roastLevel: r }));
-    const rows = beans.map((b, i) => brew(b.id, { id: 'mb' + i, rating: [4.5, 3, 2.5, 4][i], ratio: 15 + i, ago: i + 1 }));
-    const page = await insights(beans, rows); await L.unfold(page); eq(await count(page, '.fmap .fd'), 4); eq(await count(page, '.fmap .zone'), 1); has(await text(page, '#sec-where'), 'light roasts');
-    await page.locator('.fmap .fd >> nth=0').dispatchEvent('click'); await settle(page); assert((await page.evaluate(() => location.hash)).startsWith('#/bean/m'), 'a dot opens its bag');
-    const few = await insights(beans.slice(0, 2), rows.slice(0, 2).concat([brew('m0', { id: 'mx', rating: 4 })])); await L.unfold(few); eq(await count(few, '.fmap'), 0); has(await text(few, '#sec-where'), '1 more rated bag');
+  await check('flavour compass: one dot per rated bag with notes, from 3 bags; fruit one way, chocolate the other', async () => {
+    const beans = [['Strawberry', 'Peach'], ['Jasmine', 'Blackcurrant'], ['Dark chocolate', 'Walnut'], []].map((n, i) => bean({ id: 'm' + i, name: 'Map ' + i, bagNotes: n, roastLevel: '' }));
+    const rows = beans.map((b, i) => brew(b.id, { id: 'mb' + i, rating: [4.5, 4.4, 2.5, 4][i], ago: i + 1 }));
+    const page = await insights(beans, rows); eq(await count(page, '.compass .fd'), 3); eq(await count(page, '.compass .zone'), 1); has(await text(page, '#sec-compass'), 'fruity side');
+    const x = await page.evaluate(() => [0, 2].map(i => +document.querySelector('.compass .fd[href="#/bean/m' + i + '"] .dot').getAttribute('cx'))); assert(x[0] < 180 && x[1] > 180, 'sides ' + x);
+    await page.locator('.compass .fd >> nth=0').dispatchEvent('click'); await settle(page); assert((await page.evaluate(() => location.hash)).startsWith('#/bean/m'), 'a dot opens its bag');
+    const few = await insights(beans.slice(0, 2), rows.slice(0, 2).concat([brew('m0', { id: 'mx', rating: 4 })])); eq(await count(few, '.compass'), 0); has(await text(few, '#sec-compass'), '1 more rated bag');
   });
-  await check('dial-in story: marks each change, on the bag page and compact in THIS BAG', async () => {
+  await check('dial-in story: marks each change, on the bag page and compact under THIS BAG', async () => {
     const page = await insights([bag()], tasted()); await L.unfold(page);
-    eq(await count(page, '#sec-bag .story .pt'), 3); eq(await count(page, '#sec-bag .story .mk'), 1); has(await page.locator('#sec-bag .story .mk').textContent(), 'RATIO');
+    eq(await count(page, '#sec-says .story .pt'), 3); eq(await count(page, '#sec-says .story .mk'), 1); has(await page.locator('#sec-says .story .mk').textContent(), 'RATIO');
     await L.go(page, '#/bean/f1'); eq(await count(page, '.dialsec .story .mk'), 1); has(await text(page, '.dialsec .dstory'), 'Last change: ratio at cup 3');
   });
   await check('charts fit 360 px wide in light and dark', async () => {

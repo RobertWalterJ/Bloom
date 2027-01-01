@@ -39,7 +39,7 @@
     const style = !multi ? 'all' : V.style === 'all' || styles.some(x => x.id === V.style) ? V.style : styles.some(x => x.id === brewStyle) ? brewStyle : 'all';
     /* everything below reads the style-scoped set (sc); c is only for the streak, per-style averages and what has been tried */
     const sc = I().styleCtx(c, style, settings), ov = Object.assign(I().overview(sc), { streak: I().overview(c).streak }), notes = I().topNotes(sc), sName = style === 'all' ? '' : C().styleAdj(style, settings);
-    const styleSwitch = multi ? html`<div class="chips styleswitch" role="group" aria-label="Coffee style">${styles.map(x => [x.id, x.name]).concat([['all', 'All']]).map(([k, l]) => html`<button type="button" class="chip" data-act="ins-style" data-v="${k}" aria-pressed="${pr(style === k)}">${l}</button>`)}</div>${B.reads.link()}` : '';
+    const styleSwitch = multi ? html`<div class="seg styleswitch" role="group" aria-label="Coffee style">${styles.map(x => [x.id, x.name]).concat([['all', 'All']]).map(([k, l]) => html`<button type="button" data-act="ins-style" data-v="${k}" aria-pressed="${pr(style === k)}"><span>${l}</span></button>`)}</div>${B.reads.link()}` : '';
     const lb = I().leaders[V.board](sc);
     const methods = Object.keys(KB().methods).filter(m => sc.rated.some(b => b.method === m));
     const method = methods.includes(V.method) ? V.method : methods[0];
@@ -104,24 +104,8 @@
 
     const wrong = issues.length ? html`<p class="small muted">Out of ${cupsW(sc.rated.length)} rated.</p><div class="wrows">${issues.slice(0, 6).map(x => html`<div class="wrow"><span class="wt"><b>${x.label}</b>${x.note ? html`<span class="lbl">${x.note.replace(/^Often with /, 'Often with: ')}</span>` : ''}</span>${U.dotRow(10, i => (i < Math.min(10, x.count) ? 'on' : 'off'), x.count + ' cups', { r: 3.4, cls: 'cnt' })}<span class="data">${x.count}</span></div>`)}</div>` : '';
 
-    const attrName = { acidity: 'Acidity', sweetness: 'Sweetness', body: 'Body', bitterness: 'Bitterness', clarity: 'Clarity', finish: 'Finish' };
-    const prow = (label, v, n, pat) => html`<div class="prow"><span class="lbl">${pat != null ? html`<i class="${U.pat(pat)}" aria-hidden="true"></i>` : ''}${label}</span><span class="pseg" role="img" aria-label="${label} ${r1(v)} out of 5">${[1, 2, 3, 4, 5].map(i => html`<i class="${Math.round(v) >= i ? 'on' : ''}"></i>`)}</span><span class="data">${r1(v)}</span><span class="lbl pn">${n} ${n === 1 ? 'CUP' : 'CUPS'}</span></div>`;
-    const fams = pal.families.filter(f => f.lift > 0).slice(0, 3), st = pal.strength;
-    const conf = html`<p class="lbl conf">RESTS ON ${pal.n} RATED ${sName ? sName.toUpperCase() + ' ' : ''}${pal.n === 1 ? 'CUP' : 'CUPS'} · ${bagsW(pal.bags).toUpperCase()} · ${pal.confLabel.toUpperCase()}</p>`;
     /* what a thing that is not just right has cost, from the optional just-about-right answers */
-    const penBody = pens.length ? html`<ul class="tight pens">${pens.map(x => html`<li>${x.line}</li>`)}</ul><p class="small muted">Compared with cups you marked just right${sName ? ', ' + sName + ' only' : ''}. A pattern in your cups, not proof of cause.</p>` : '';
-    const likeMore = pal.ready && (pal.attrs.length || fams.length || st) ? html`<details class="disc sm"><summary><span class="lbl">WHAT YOUR TOP CUPS HAD</span>${icon('down')}</summary>
-      ${pal.attrs.length ? html`<div class="prows">${pal.attrs.map(a => prow(attrName[a.key], a.value, a.n))}</div>` : ''}
-      ${fams.length ? html`<div class="lbl sub">FAMILIES THAT SCORE WELL</div><div class="prows">${fams.map(f => prow(f.family, f.mean, f.n, U.famPat(f.family)))}</div>` : ''}
-      ${st ? html`<p class="small muted">Strength: your top pour overs sit around 1:${st.around}${st.band[0] !== st.band[1] ? ' (' + st.band[0] + ' to ' + st.band[1] + ', ' + cupsW(st.n) + ')' : ' (' + cupsW(st.n) + ')'}.</p>` : ''}</details>` : '';
-    const likeBody = pal.ready ? html`${pal.sentence ? html`<p class="takeaway">${pal.sentence}</p>` : html`<p class="takeaway">Rated so far: ${cupsW(pal.n)} from ${bagsW(pal.bags)}. Nothing stands out above your average yet.</p>`}${conf}
-      ${pal.bags < 2 ? html`<p class="small muted">All from one bag so far, so origin, process and roast cannot be told apart from the bag itself.</p>` : ''}${likeMore}
-      ${how('Built from what you scored and what you tasted. Recent cups count more, and a few cups never make a strong claim. ' + (palUse ? 'Brew uses this to set a new bag’s strength and tag the bag that suits you.' : 'Suggestions from this are switched off in Settings.'))}` : multi && pal.n < I().MIN_N ? html`<p class="takeaway">${I().MIN_N - pal.n} more rated ${sName} ${I().MIN_N - pal.n === 1 ? 'cup' : 'cups'} to see what you like.</p>` : '';
-    const lookBody = pal.ready && (pal.lookFor || pal.guide.length || pal.less) ? html`${pal.lookFor ? html`<p class="takeaway lookfor">${pal.lookFor}</p>` : ''}<div class="looks">${pal.guide.map(g => html`<div class="look"><span class="lbl">${g.k}</span><span class="lt2">${g.t}</span></div>`)}</div>${pal.less ? html`<p class="takeaway less">${pal.less}</p>` : ''}${how('Use it as a short list for a new bag, or a menu. Items from one bag so far may be that bag, not the origin.')}` : '';
-
-    const nextBody = html`${disc.length ? html`<div class="snap">${disc.map(x => { const o = KB().origins[x.name], first = (o && o.profile && o.profile[0]) || (KB().processes[x.name] && KB().processes[x.name].notes && KB().processes[x.name].notes[0]);
-      return html`<article class="ncard"><div class="npat ${U.pat(first ? U.notePat(first) : 8)}" aria-hidden="true"></div><span class="lbl">${x.type}</span><h3>${x.name}</h3><p>${x.reason}</p><p class="ask"><span class="lbl">ASK FOR</span> ${x.ask.replace(/^Ask for /, '')}</p>${o ? html`<a class="tbtn" href="#/learn/o/${encodeURIComponent(x.name)}">Read more</a>` : x.type === 'process' ? html`<a class="tbtn" href="#/learn/p/${encodeURIComponent(x.name)}">Read more</a>` : ''}</article>`; })}</div>` : html`<p class="muted">You have tried everything we know of. Impressive.</p>`}
-      ${sc.beans.length ? html`<div class="lbl sub">WRITE TO A ROASTER</div><p class="small muted">Roasters love specific feedback. Pick a bag and we will draft a note from your cups.</p><div class="chips">${sc.beans.slice(0, 6).map(b => html`<button class="chip" data-act="roaster-note" data-v="${b.id}">${b.roaster || b.name}: ${b.name}</button>`)}</div>` : ''}`;
+    const penBody = pens.length ? html`<div class="lbl sub">WHAT COSTS YOU MOST</div><ul class="tight pens">${pens.map(x => html`<li>${x.line}</li>`)}</ul><p class="small muted">Compared with cups you marked just right${sName ? ', ' + sName + ' only' : ''}. A pattern in your cups, not proof of cause.</p>` : '';
 
     /* NOTES CHECK: how many of the notes printed on the bags he picked out (not a measure of taste), then roast and freshness signals from notes that were not on the bag */
     const accBody = acc.overall || rcheck.length ? html`${acc.overall ? html`<p class="takeaway">Of the notes printed on your bags, you picked out about ${acc.overall.pct}%.</p><p class="small muted">${acc.overall.n} bag ${acc.overall.n === 1 ? 'note' : 'notes'} judged across ${cupsW(acc.judgedCups)}. Roasters describe the best case, so missing one says little about your taste.</p>
@@ -161,44 +145,67 @@
         <p class="evnext"><span class="lbl">NEXT CHANGE</span><b>${next}</b>${tAd && tAd.evidence ? html`<span class="small muted">${tAd.evidence}</span>` : ev.use && ev.line ? html`<span class="small muted">${ev.line}</span>` : ''}</p>
         ${how('Patterns need three cups on each side and a steady direction. They are hints from your cups, not rules.')}`
       : html`<p class="takeaway">No clear pattern across your ${nPo} rated pour ${nPo === 1 ? 'over' : 'overs'}. They are either too alike, or too few, to tell.</p>`) : '';
-    /* ---- top to bottom: one score and the next change, your taste map, what you like. Everything else is a row ---- */
+    /* ---- top to bottom: what you like in a sentence, the shop card, your roasters, one thing to try. Everything else is a folded row ---- */
     const recentN = sc.rated.slice().sort((a, b) => b.at - a.at).slice(0, 10), score = recentN.length ? I().mean(recentN.map(b => b.rating)) : null, four = recentN.filter(b => b.rating >= 4).length;
     const tDial = tgt && tAdv ? I().bagDial(tgt, RB) : null, dialWord = tDial ? (tDial.state === 'dialled' ? ' · DIALLED IN' : tDial.state === 'drifting' ? ' · DRIFTING' : ' · DIALLING IN') : '';
     const short = t => String(t || '').replace(/\s*\(.*\)\s*$/, '');
-    const head = html`<section class="ihead">${styleSwitch}
-      <div class="iscore">${U.ring({ value: score != null ? score / 5 : 0, text: score != null ? r1(score) : '-', label: 'Out of 5', size: 128, aria: 'Recent cups ' + (score != null ? r1(score) + ' out of 5, over your last ' + cupsW(recentN.length) : 'not rated yet') })}
-        <p class="lbl">YOUR LAST ${recentN.length === 1 ? 'CUP' : recentN.length + ' ' + (sName ? sName.toUpperCase() + ' ' : '') + 'CUPS'}<br>${four} OF ${recentN.length} SCORED 4+${recentN.length < 3 ? ' · EARLY READ' : ''}</p></div>
-      ${tgt ? html`<a class="nextc" href="#/bean/${tgt.id}"><span class="lbl">NEXT CHANGE · ${short(tgt.name).toUpperCase()}${dialWord}</span><b>${next}</b>${hold ? html`<span class="small muted">${hold}</span>` : ''}</a>` : html`<div class="nextc"><span class="lbl">NEXT CHANGE</span><b>${next}</b></div>`}</section>`;
-    /* a block is always open: a heading, one takeaway, the picture */
-    const block = (id, title, body) => (body ? html`<section class="iblock" data-sec="${id}" id="sec-${id}"><h2 class="ibar lbl">${title}</h2><div class="ibody">${body}</div></section>` : '');
+    const inScope = I().styleMap(c.beans, settings), voices = new Set(sc.rated.map(b => inScope(b.beanId))), voice = voices.size === 1 ? [...voices][0] : '';
+    const poBest = I().bestRecipe(sc, { method: 'pourover' }) || best;
+    const nextInner = html`<span class="lbl">NEXT CHANGE${tgt ? ' · ' + short(tgt.name).toUpperCase() : ''}${dialWord}</span><b>${next}</b>${hold ? html`<span class="small muted">${hold}</span>` : ''}`;
+    const head = html`<section class="iblock isummary" data-sec="summary" id="sec-summary"><p class="taste1">${I().tasteSummary(pal, poBest, voice)}</p>
+      <p class="lbl conf">RESTS ON ${pal.n} RATED ${sName ? sName.toUpperCase() + ' ' : ''}${pal.n === 1 ? 'CUP' : 'CUPS'} · ${(pal.bags + (pal.bags === 1 ? ' bag' : ' bags')).toUpperCase()} · ${pal.confLabel.toUpperCase()}</p>
+      ${pal.ready && pal.bags < 2 ? html`<p class="small muted">All from one bag so far, so the bag itself cannot be told apart from what you like.</p>` : ''}
+      <div class="ismall"><div class="iscore">${U.ring({ value: score != null ? score / 5 : 0, text: score != null ? r1(score) : '-', label: 'Out of 5', size: 80, aria: 'Recent cups ' + (score != null ? r1(score) + ' out of 5, over your last ' + cupsW(recentN.length) : 'not rated yet') })}</div>
+        ${tgt ? html`<a class="nextc" href="#/bean/${tgt.id}">${nextInner}</a>` : html`<div class="nextc">${nextInner}</div>`}</div>
+      <p class="lbl lastn">YOUR LAST ${recentN.length === 1 ? 'CUP' : recentN.length + ' CUPS'} · ${four} SCORED 4+</p></section>`;
+
+    /* IN THE SHOP: read standing up. Notes come from cups scored 3 or more, weighted by score; roast and staleness signals never count. */
+    const liked = B.viz.taste(sc.rated, c.bean), allNotes = liked.families.flatMap(f => f.notes.map(x => ({ note: x.note, w: x.w, n: x.n, family: f.family }))).sort((a, b) => b.w - a.w);
+    const twice = allNotes.filter(x => x.n >= 2), topNotes = (twice.length >= 3 ? twice : allNotes).slice(0, 6), noteNames = topNotes.map(x => x.note);
+    const procs = pal.ready ? I().goodProcesses(pal).slice(0, 2) : [], grind = I().shopGrind(sc), asks = I().shopQuestions(pal, fresh, noteNames, grind);
+    const work = poBest ? [poBest.ratio ? '1:' + r1(poBest.ratio) : '', poBest.tempC ? Math.round(poBest.tempC) + ' °C' : '', poBest.cup.method === 'pourover' ? ((poBest.cup.pourPlan || {}).pours || 3) + ' pours' : '', poBest.totalS ? 'about ' + C().fmtTime(poBest.totalS) : ''].filter(Boolean).join(' · ') : '';
+    const srow = (k, body) => html`<div class="srow2"><h3 class="lbl">${k}</h3>${body}</div>`;
+    const shop = html`<section class="iblock shop" data-sec="shop" id="sec-shop"><h2 class="ibar lbl">IN THE SHOP</h2><div class="ibody">
+      ${srow('LOOK FOR', html`${topNotes.length ? html`<div class="chips snotes">${topNotes.map(x => html`<span class="chip f static"><i class="${U.pat(U.notePat(x.note))}"></i>${x.note}</span>`)}</div>${liked.cups < 5 ? html`<p class="lbl">EARLY READ · ${cupsW(liked.cups).toUpperCase()} WITH NOTES</p>` : ''}` : html`<p class="small muted">Add what you taste when you rate a cup, and your flavours collect here.</p>`}
+        ${procs.length ? html`<p class="sline">${procs.map(e => e.key + ' process (' + e.bags + ' bags, averaging ' + r1(e.avg) + ')').join('. ')} ${procs.length > 1 ? 'have' : 'has'} done well for you.</p>` : ''}
+        ${voice === 'everyday' && pal.lookFor ? html`<p class="sline lookfor">${pal.lookFor}</p>` : ''}
+        ${pal.ready && pal.less ? html`<p class="sline less small muted">${pal.less}</p>` : ''}`)}
+      ${srow('ASK THE BARISTA OR ROASTER', html`<ul class="asks">${asks.map(a => html`<li data-ask="${a.id}"><b>${a.q}</b><span class="small muted">${a.why}</span></li>`)}</ul>`)}
+      ${srow('GRIND TO ASK FOR', grind ? html`<p class="big">${grind.text}</p><p class="small muted">From ${cupsW(grind.n)} you rated well.</p>` : html`<p class="sline">Ask for a pour-over grind, and note it on the bag.</p>`)}
+      ${work ? srow('WHAT’S BEEN WORKING', html`<p class="data work">${work}</p><p class="small muted">Your ${poBest.n === 1 ? 'best cup, scored ' + r1(poBest.avg) : poBest.n + ' best cups, averaging ' + r1(poBest.avg)}.</p>`) : ''}
+      ${how('Built from what you scored and what you tasted. Recent cups count more, and a few cups never make a strong claim. ' + (palUse ? 'Brew uses this to set a new bag’s strength and tag the bag that suits you.' : 'Suggestions from this are switched off in Settings.'))}</div></section>`;
+
+    const shelf = I().roasterList(sc), month = at => new Date(at).toLocaleDateString('en-CA', { month: 'short', year: 'numeric' });
+    const roastersSec = shelf.length ? html`<section class="iblock" data-sec="roasters" id="sec-roasters"><h2 class="ibar lbl">YOUR ROASTERS</h2><div class="ibody">${shelf.map(g => html`<div class="rgroup"><h3>${g.roaster}</h3>${g.bags.map(x => { const again = x.score != null && x.score >= 4 && x.bean.status !== 'tossed';
+        return html`<a class="rbag" href="#/bean/${x.bean.id}"><span class="rb1"><b>${x.bean.name}</b><span class="lbl">${month(x.at)}</span></span>${x.score != null ? U.dotRow(5, i => (i < Math.round(x.score) ? 'on' : 'off'), r1(x.score) + ' out of 5', { r: 3.6, cls: 'five' }) : html`<span class="lbl">NOT RATED</span>`}<span class="rtag${again ? ' again' : ''}">${again ? 'BUY AGAIN' : x.bean.status === 'tossed' ? 'tossed' : 'tried'}</span></a>`; })}</div>`)}
+      ${sc.beans.length ? html`<details class="disc sm"><summary><span class="lbl">WRITE TO A ROASTER</span>${icon('down')}</summary><p class="small muted">Roasters love specific feedback. Pick a bag and we will draft a note from your cups.</p><div class="chips">${sc.beans.slice(0, 6).map(b => html`<button class="chip" data-act="roaster-note" data-v="${b.id}">${b.roaster || b.name}: ${b.name}</button>`)}</div></details>` : ''}</div></section>` : '';
+
+    const tn = I().trySomething(disc, palUse && pal.ready ? pal : null, noteNames), x = tn && tn.item;
+    const newSec = tn ? html`<section class="iblock" data-sec="try" id="sec-try"><h2 class="ibar lbl">TRY SOMETHING NEW</h2><div class="ibody"><p class="trytitle">${tn.title}</p><p class="sline">${tn.why}</p><p class="ask small"><span class="lbl">ASK FOR</span> ${x.ask.replace(/^Ask for /, '')}</p>
+      ${x.type === 'origin' && KB().origins[x.name] ? html`<a class="tbtn" href="#/learn/o/${encodeURIComponent(x.name)}">Read more</a>` : x.type === 'process' ? html`<a class="tbtn" href="#/learn/p/${encodeURIComponent(x.name)}">Read more</a>` : ''}</div></section>` : '';
+
+    /* fine-tuning: one line each until opened */
     const anyNotes = sc.rated.some(b => I().tastedSet(b).size);
     const mapBody = anyNotes || notesBody ? html`${B.viz.tasteMap(sc.rated, V.zoom || '', c.bean)}${notesBody ? html`<details class="disc sm"><summary><span class="lbl">COUNTS BY NOTE</span>${icon('down')}</summary>${notesBody}</details>` : ''}` : html`<p class="takeaway">Add what you taste when you rate a cup, and your taste map draws itself.</p>`;
-    const contribBody = hasSpots ? contrib : html`<p class="takeaway">Rate three pour overs to see the ranges your better cups share.</p>`;
+    const saysBody = [evBody, bestBody ? html`<div class="lbl sub">${scope === 'all' ? 'YOUR BEST CUPS' : 'YOUR BEST ' + scopeLabel.toUpperCase()}</div>${bestBody}` : '', bagBody ? html`<div class="lbl sub">THIS BAG</div>${bagBody}` : '', hasSpots ? html`<div class="lbl sub">CONTRIBUTORS</div>${contrib}` : ''].filter(Boolean);
     const list = [
-      ['best', scope === 'all' ? 'YOUR BEST CUPS' : 'YOUR BEST ' + scopeLabel.toUpperCase(), best ? '1:' + r1(best.ratio) + (best.totalS ? ' · ' + C().fmtTime(best.totalS) : '') : '', bestBody],
-      ['bag', 'THIS BAG', cur ? short(cur.name) : '', bagBody],
-      ['says', 'WHAT YOUR CUPS SAY', ev && ev.top.length ? ev.top.length + (ev.top.length === 1 ? ' pattern' : ' patterns') : 'No pattern yet', evBody],
-      ['look', 'WHAT TO LOOK FOR', pal.ready && pal.guide.length ? pal.guide[0].k.toLowerCase() : '', lookBody],
-      ['where', 'FAVOURITES MAP', 'roast and strength', sc.rated.length ? B.viz.favMap(sc) : ''],
-      ['contrib', 'CONTRIBUTORS', hasSpots ? 'ranges' : 'Not yet', contribBody],
-      ['fav', 'FAVOURITE COFFEE', fav.length ? short(fav[0].bean.name) : '', favBody],
-      ['boards', 'LEADERBOARDS', lb.length ? lb[0].key : '', sc.rated.length ? boards : ''],
+      ['map', 'YOUR TASTE MAP', liked.families.length ? liked.families[0].family : '', sc.rated.length ? mapBody : ''],
+      ['compass', 'FLAVOUR COMPASS', 'fruit or chocolate', sc.rated.length ? B.viz.compass(sc) : ''],
+      ['says', 'WHAT YOUR CUPS SAY', ev && ev.top.length ? ev.top.length + (ev.top.length === 1 ? ' pattern' : ' patterns') : 'No pattern yet', saysBody.length ? saysBody : ''],
+      ['boards', 'LEADERBOARDS', lb.length ? lb[0].key : '', sc.rated.length ? html`${favBody ? html`<div class="lbl sub">FAVOURITE COFFEE</div>${favBody}<div class="lbl sub">RANKINGS</div>` : ''}${boards}` : ''],
       ['fresh', 'FRESHNESS', fresh.status === 'claim' || fresh.status === 'within' ? 'A window' : 'Tracking', freshBody || toss.line ? html`${freshBody}${toss.line ? html`<p class="takeaway">${toss.line}</p>` : ''}` : ''],
-      ['wrong', 'WHAT GOES WRONG', issues.length ? issues[0].label : '', wrong],
-      ['costs', 'WHAT COSTS YOU MOST', pens.length ? pens[0].label : '', penBody],
-      ['roast', 'BY ROAST', bands.length ? bands.length + (bands.length === 1 ? ' level' : ' levels') : '', byRoast],
-      ['try', 'TRY NEXT', disc.length ? disc[0].name : '', nextBody],
+      ['wrong', 'WHAT GOES WRONG', issues.length ? issues[0].label : pens.length ? pens[0].label : '', wrong || penBody ? html`${wrong}${penBody}` : ''],
       ['check', 'NOTES CHECK', acc.overall ? acc.overall.pct + '% found' : '', accBody],
-      ['numbers', 'THE NUMBERS', cupsW(ov.cups) + ' rated', hero]
+      ['numbers', 'THE NUMBERS', cupsW(ov.cups) + ' rated', html`${hero}${byRoast ? html`<div class="lbl sub">BY ROAST</div>${byRoast}` : ''}`]
     ].filter(x => x[3]);
     if (!c.rated.length) needs.push(1);
     if (spotNeed.length && !hasSpots) needs.push(Math.min(...spotNeed));
     if (fresh.need) needs.push(fresh.need);
     const need = needs.length ? Math.min(...needs) : 0, evNeed = nPo > 0 && nPo < 4 && (scope === 'all' || scope === 'pourover') ? 4 - nPo : 0, palNeed = c.rated.length > 0 && pal.need ? pal.need : 0;
     return html`<div class="rowline ititle"><h1 class="title">Insights</h1>${others.length ? html`<button class="chip scopechip" data-act="ins-scope" aria-haspopup="dialog" aria-label="${scopeLabel.toUpperCase()}. Change">${scopeLabel.toUpperCase()}${icon('down')}</button>` : ''}</div>
-      ${head}
-      ${block('map', 'YOUR TASTE MAP', mapBody)}${block('like', 'WHAT YOU LIKE', likeBody)}
-      <div class="isecs">${list.map((x, k) => isec(String(k + 1).padStart(2, '0'), x[0], x[1], x[2], x[3]))}</div>
+      ${head}${shop}${roastersSec}${newSec}
+      <section class="ifine" aria-label="Fine-tuning"><h2 class="lbl">FINE-TUNING</h2>${styleSwitch}
+      <div class="isecs">${list.map((x, k) => isec(String(k + 1).padStart(2, '0'), x[0], x[1], x[2], x[3]))}</div></section>
       ${need > 0 ? html`<div class="unl">${locked(need)}</div>` : evNeed > 0 ? html`<div class="unl">${locked(evNeed, 4, 'to see what your cups say')}</div>` : palNeed > 0 ? html`<div class="unl">${locked(palNeed, 4, 'to see what you like')}</div>` : ''}`;
   }
 

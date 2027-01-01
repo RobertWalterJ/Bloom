@@ -1,5 +1,5 @@
 /* Bloom service worker. Every cache name starts with "bloom-shell-"; other apps on this origin are never touched. */
-const SHELL = 'bloom-shell-v23';
+const SHELL = 'bloom-shell-v24';
 /* recordings for Listen: filled as they are heard (or by Settings), never precached, and kept when the shell changes */
 const AUDIO = 'bloom-audio-v1';
 const FILES = ['./', 'index.html', 'css/app.css', 'css/globe.css', 'js/kb.js', 'js/db.js', 'js/sound.js', 'js/vendor/qrcode.js', 'js/sync.js', 'js/calc.js', 'js/insights.js', 'js/ui.js', 'js/speech-text.js', 'js/viz.js',

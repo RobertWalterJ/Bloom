@@ -487,15 +487,16 @@
     sheet({ title: 'About this brew', cls: 'short', body: aboutBody(plan()), footer: html`<button class="btn primary" data-close>Done</button>` });
   }
   const ROLE = { primary: 'MAIN CHANGE', kept: 'KEPT', repeat: 'REPEAT', advice: 'ALSO WORTH KNOWING' };
-  /* a short sheet that says, in plain words, the rule behind each change */
-  function openWhy(ad) {
-    const R = C().RULES, kinds = [...new Set(ad.changes.filter(c => c.rule && R[c.rule]).map(c => c.rule))];
-    if (ad.conflict && !kinds.includes('even')) kinds.unshift('even');
-    if (!kinds.length) kinds.push('longer');
-    sheet({ title: 'Why these changes', cls: 'short', body: html`<p class="lead">${ad.basis === 'cups' ? 'These come from patterns across your cups, matched to the usual extraction rules.' : 'This comes from your last cup alone, matched to the usual extraction rules, so it is a first guess.'}</p>
+  /* a short sheet that says, in plain words, the rule behind each change. The after-rating sheet passes its own working as extra (and no ad where Bloom does not adjust). */
+  function openWhy(ad, extra) {
+    const R = C().RULES, kinds = ad ? [...new Set(ad.changes.filter(c => c.rule && R[c.rule]).map(c => c.rule))] : [];
+    if (ad && ad.conflict && !kinds.includes('even')) kinds.unshift('even');
+    if (ad && !kinds.length && !extra) kinds.push('longer');
+    sheet({ title: extra ? 'Why' : 'Why these changes', cls: 'short', body: html`${extra || ''}${ad ? html`<p class="${extra ? 'prose-p' : 'lead'}">${ad.basis === 'cups' ? 'These come from patterns across your cups, matched to the usual extraction rules.' : 'This comes from your last cup alone, matched to the usual extraction rules, so it is a first guess.'}</p>
       ${kinds.map(k => html`<section class="whyr"><h3>${R[k].title}</h3><p class="prose-p">${R[k].text}</p></section>`)}
-      <p class="note-line">One main change per cup, so the next cup tells you whether it helped. Anything marked KEPT already worked; a change that did not is not offered again.</p>`, footer: html`<button class="btn primary" data-close>Done</button>` });
+      <p class="note-line">One main change per cup, so the next cup tells you whether it helped. Anything marked KEPT already worked; a change that did not is not offered again.</p>` : ''}`, footer: html`<button class="btn primary" data-close>Done</button>` });
   }
+  A.openWhy = openWhy;
   function openAdaptSheet() {
     const p = plan(), ad = p.adapt, bean = p.bean; if (!ad || !bean) return;
     const name = bean.name.replace(/\s*\(.*\)\s*$/, '');

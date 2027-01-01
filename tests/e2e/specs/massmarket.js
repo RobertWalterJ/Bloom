@@ -87,11 +87,11 @@ module.exports = async L => {
   });
 
   const like = async (page, id) => { await page.locator('.styleswitch [data-v=' + id + ']').first().click(); await settle(page); await L.unfold(page);
-    return [await page.locator('.iblock', { has: page.locator('.ibar', { hasText: 'WHAT YOU LIKE' }) }).first().innerText(), await page.locator('.isec', { has: page.locator('.ibar', { hasText: 'WHAT TO LOOK FOR' }) }).first().innerText()]; };
+    return [await text(page, '#sec-summary'), await text(page, '#sec-shop')]; };
   await check('mass: each style speaks its own language in What you like and What to look for', async () => {
     const { page } = await app({ seed: Object.assign(two(), { ls: onBrew('e1') }), hash: '#/insights' });
-    const [ml, mf] = await like(page, 'everyday'); has(ml, 'Your mass-market sweet spot: dark'); has(ml, 'blends brewed a little stronger (around 1:'); has(mf, "Look for 'dark roast'"); has(mf, 'notes of'); lacks(mf, 'Ethiopia');
-    const [sl, sf] = await like(page, 'specialty'); has(sl, 'Your specialty sweet spot: bright'); has(sl, 'Ethiopian'); has(sf, 'On the bag, look for Ethiopia'); has(sf, 'washed process');
+    const [ml, mf] = await like(page, 'everyday'); has(ml, 'chocolatey cups'); has(ml, '1:15'); has(mf, "Look for 'dark roast'"); has(mf, 'notes of'); lacks(mf, 'Ethiopia');
+    const [sl, sf] = await like(page, 'specialty'); has(sl, 'bright'); has(sl, '1:17'); has(sf, 'Jasmine'); lacks(sf, 'dark roast');
     for (const t of [ml, mf, sl, sf]) assert(!WORDS.test(t), 'wording: ' + t);
   });
 
@@ -139,7 +139,7 @@ module.exports = async L => {
       assert(await page.evaluate(() => document.documentElement.scrollHeight <= window.innerHeight + 1), 'Brew scrolls at ' + w);
       await go(page, '#/bean/m1'); await page.click('[data-act=bean-edit] >> nth=-1'); await settle(page); await page.locator('#f-style').evaluate(e => e.scrollIntoView({ block: 'center' })); await snap('bag-form-style'); await back(page);
       await seed(page, { beans: d.beans, brews: d.brews, ls: onBrew('e1') }); await go(page, '#/insights'); await snap('insights-mass');
-      await page.locator('.iblock', { has: page.locator('.ibar', { hasText: 'WHAT YOU LIKE' }) }).evaluate(e => e.scrollIntoView({ block: 'center' })); await snap('insights-mass-like');
+      await page.locator('#sec-shop').evaluate(e => e.scrollIntoView({ block: 'center' })); await snap('insights-mass-like');
       await go(page, '#/learn'); await snap('learn-list');
       await go(page, '#/learn/a/specialty-mass'); await page.evaluate(() => window.scrollTo(0, 0)); await snap('read-top');
       await page.locator('#further').evaluate(e => e.scrollIntoView()); await snap('read-further');

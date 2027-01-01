@@ -60,7 +60,7 @@ module.exports = async L => {
   await check('diagnosis "Next time" matches the Brew adjustment', async () => {
     const { page, ad } = await advice([{ id: 'd1', rating: 2, issues: ['sour'], totalS: 100 }]);
     await L.go(page, '#/journal'); await page.click('.jrow'); await page.click('.sheet [data-a=save]'); await settle(page);
-    has(await text(page, '.sheet .one p'), ad.changes[0].say);
+    has(await text(page, '.sheet .one p'), 'Next time Bloom will use ' + ad.changes.find(c => c.role === 'primary').label);
   });
   await check('next bag note written after rating; an owner note is left alone', async () => {
     const { page } = await advice([{ id: 'n1', rating: 2, totalS: 320, issues: ['slow-drawdown'] }], { nextBagNote: 'my own note' });

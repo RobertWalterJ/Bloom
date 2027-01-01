@@ -103,16 +103,21 @@
     g += `<rect class="ideal" x="${X(-0.3)}" y="${Y(0.3)}" width="${0.6 * h}" height="${0.6 * h}" rx="2"/><text class="t" x="${cx}" y="${Y(0.3) - 5}" text-anchor="middle">IDEAL</text>`;
     g += `<line class="ax" x1="${x0}" x2="${x0 + P}" y1="${cy}" y2="${cy}"/><line class="ax" x1="${cx}" x2="${cx}" y1="${y0}" y2="${y0 + P}"/>`;
     if (prevPt) {
-      const a = [X(prevPt.x), Y(prevPt.y)], b = [X(pt.x), Y(pt.y)];
-      for (let k = 1; k < 6; k++) g += `<circle class="trail" cx="${(a[0] + (b[0] - a[0]) * k / 6).toFixed(1)}" cy="${(a[1] + (b[1] - a[1]) * k / 6).toFixed(1)}" r="1.8"/>`;
-      g += `<circle class="prev" cx="${a[0]}" cy="${a[1]}" r="5"/>`;
+      const a = [X(prevPt.x), Y(prevPt.y)], b = [X(pt.x), Y(pt.y)], len = Math.hypot(b[0] - a[0], b[1] - a[1]);
+      /* a thin arrow from the edge of the ring to just short of the dot; none when they all but coincide */
+      if (len > 20) {
+        const ux = (b[0] - a[0]) / len, uy = (b[1] - a[1]) / len, p = (v, w) => (b[0] - ux * v - uy * w).toFixed(1) + ' ' + (b[1] - uy * v + ux * w).toFixed(1);
+        g += `<path class="arrow" d="M${(a[0] + ux * 6).toFixed(1)} ${(a[1] + uy * 6).toFixed(1)}L${p(10, 0)}M${p(16, 4)}L${p(10, 0)}L${p(16, -4)}"/>`;
+      }
+      /* a ring wide enough to show round the dot when both cups land in the same place */
+      g += `<circle class="prev" cx="${a[0]}" cy="${a[1]}" r="${len < 10 ? 11 : 5}"/>`;
     }
     if (pt.uneven) g += Array.from({ length: 14 }, (_, k) => { const t = k / 14 * 2 * Math.PI; return `<circle class="jit" cx="${(X(pt.x) + 15 * Math.cos(t)).toFixed(1)}" cy="${(Y(pt.y) + 15 * Math.sin(t)).toFixed(1)}" r="1.6"/>`; }).join('');
     g += `<circle class="xdot" cx="${X(pt.x)}" cy="${Y(pt.y)}" r="7"/>`;
     g += `<text class="t" x="${x0}" y="${S - 8}" text-anchor="start">UNDER</text><text class="t" x="${cx}" y="${S - 8}" text-anchor="middle">EXTRACTION</text><text class="t" x="${x0 + P}" y="${S - 8}" text-anchor="end">OVER</text>`;
     g += `<text class="t" transform="translate(14 ${y0 + P}) rotate(-90)" text-anchor="start">WEAK</text><text class="t" transform="translate(14 ${cy}) rotate(-90)" text-anchor="middle">STRENGTH</text><text class="t" transform="translate(14 ${y0}) rotate(-90)" text-anchor="end">STRONG</text>`;
     const where = (pt.x < -0.3 ? 'on the under-extracted side' : pt.x > 0.3 ? 'on the over-extracted side' : 'near the middle for extraction') + ' and ' + (pt.y < -0.3 ? 'on the weak side' : pt.y > 0.3 ? 'on the strong side' : 'near the middle for strength');
-    return html`<div class="inv xframe"><svg class="xmap" viewBox="0 0 ${S} ${S}" role="img" aria-label="Extraction map. Your cup sits ${where}.">${raw(g)}</svg></div>`;
+    return html`<div class="inv xframe"><svg class="xmap" viewBox="0 0 ${S} ${S}" role="img" aria-label="Extraction map. Your cup sits ${where}.${prevPt ? ' The ring is your previous cup of this bag.' : ''}">${raw(g)}</svg></div>`;
   }
 
   /* ---------- times: typing digits auto-formats to m:ss (315 -> 3:15, 45 -> 0:45) ---------- */
@@ -249,24 +254,34 @@
       if (!d.at) d.at = Date.now();
     }
     const setTitle = t => { const h = $('header h2', s.el); if (h) h.textContent = t; s.el.setAttribute('aria-label', t); };
+    /* the after-rating answer, and nothing else: verdict, chart, the one thing Bloom does next time. The working sits behind Why. */
+    let why = null;
     function showDx() {
       const dx = I().diagnose(d, bean, { grinders }), bn = dx.bagNotes;
-      const prevB = S.brews.filter(b => b.beanId === d.beanId && b.id !== d.id && b.rating != null && b.at < d.at).sort((a, b) => b.at - a.at)[0];
+      const prevB = S.brews.filter(b => b.beanId === d.beanId && b.id !== d.id && b.rating != null && !b.pending && b.at < d.at).sort((a, b) => b.at - a.at)[0];
       const prevPt = prevB ? I().mapPoint(prevB, I().diagnose(prevB, bean, { grinders })) : null;
-      let [first, ...more] = dx.nextTime;
-      const adv = bean.id ? I().nextAdvice(bean, d.method, S.brews, S.settings, d.waterG, d.brewer) : null;   // same adapt logic as the Brew screen
-      if (adv && adv.first) { first = adv.first; more = adv.more; }
-      const again = adv && ['repeat', 'confirm', 'dialled', 'settled'].includes(adv.mode);
+      const flags = k => !!(B.db.ls.get(k, {}) || {})[bean.id];
+      const nt = I().nextTime(bean, d.method, S.brews, S.settings, d.waterG, d.brewer, { std: flags('stdrecipe'), tryOne: flags('tryone') });
+      const text = nt ? nt.text : dx.nextTime[0], reason = nt ? nt.reason : '', signal = (dx.roast || [])[0];
+      why = () => {
+        const ad = nt && nt.ad, outcome = nt && nt.profile.outcomeText;
+        const also = ad ? ad.changes.filter(c => c.role === 'advice').map(c => c.say).concat(ad.drawdown ? [ad.drawdown.text + '.'] : [], ad.nextBagNote ? [ad.nextBagNote] : []) : dx.nextTime.slice(1);
+        const rest = (dx.roast || []).slice(1);
+        const more = also.filter(t => !reason.includes(t));
+        A().openWhy(ad, html`<section class="whyr"><h3>This cup</h3><p class="prose-p">${dx.headline}</p>${dx.reasons.length ? html`<ul class="tight">${dx.reasons.map(r => html`<li>${r}</li>`)}</ul>` : ''}</section>
+          ${ad && ad.evidence ? html`<p class="data basis">${ad.evidence}</p>` : ''}${outcome ? html`<p class="outcome">${outcome}</p>` : ''}
+          ${more.length ? html`<div class="lbl sub">ALSO WORTH KNOWING</div><ul class="tight">${more.map(t => html`<li>${t}</li>`)}</ul>` : ''}
+          ${rest.length ? html`<ul class="tight roastsig">${rest.map(r => html`<li>${r.line}</li>`)}</ul>` : ''}
+          ${bn ? html`<div class="lbl sub">THE BAG VS YOUR CUP</div><div class="chips">${bn.found.map(n => html`<span class="chip f on static"><i class="${U.pat(U.notePat(n))}"></i>${n} · found</span>`)}${bn.faint.map(n => html`<span class="chip f static faintc"><i class="${U.pat(U.notePat(n))}"></i>${n} · faint</span>`)}${bn.missed.map(n => html`<span class="chip f static missc"><i class="${U.pat(U.notePat(n))}"></i>${n} · missed</span>`)}</div><p class="prose-p">${bn.text}</p>` : ''}
+          <p class="small muted legend-l">The chart is a simplified brew control chart. Left is under-extracted, right is over-extracted, up is stronger. The dot is this cup${prevPt ? ', the ring is your previous cup of this bag' : ''}.</p>
+          <p class="small muted">Saved to your journal. A guide, not a verdict: your taste gets the last word.</p>`);
+      };
       s.render(html`<div class="dxv">
-        <div class="verdict ${dx.verdict}">${dx.verdictLabel}</div><p class="headline">${dx.headline}</p>${adv && adv.outcome ? html`<p class="outcome">${adv.outcome}</p>` : ''}
-        <div class="one"><span class="lbl">${again || (adv && adv.mode === 'hold') || dx.verdict === 'balanced' ? 'Next time' : 'Change this one thing'}</span><p>${first}</p></div>
-        ${more.length ? html`<div class="lbl">${adv && adv.first ? 'ALSO' : 'OR, ANOTHER DAY'}</div><ul class="tight">${more.map(r => html`<li>${r}</li>`)}</ul>` : ''}${adv && adv.basis ? html`<p class="small muted basis">${adv.basis}</p>` : ''}
+        <div class="verdict ${dx.verdict}">${dx.verdictLabel}</div><p class="headline">${dx.short}</p>
         ${extractionMap(dx, d, prevPt)}
-        <p class="legend-l">A simplified brew control chart. Left is under-extracted, right is over-extracted, up is stronger. The red dot is this cup${prevPt ? ', the ring is your previous cup of this bag' : ''}.</p>
-        ${dx.reasons.length ? html`<div class="lbl">WHY</div><ul class="tight">${dx.reasons.map(r => html`<li>${r}</li>`)}</ul>` : ''}
-        ${dx.roast && dx.roast.length ? html`<div class="lbl">ROAST OR FRESHNESS, NOT BREW</div><ul class="tight roastsig">${dx.roast.map(r => html`<li>${r.line}</li>`)}</ul>` : ''}
-        ${bn ? html`<div class="lbl">THE BAG VS YOUR CUP</div><div class="chips">${bn.found.map(n => html`<span class="chip f on static"><i class="${U.pat(U.notePat(n))}"></i>${n} · found</span>`)}${bn.faint.map(n => html`<span class="chip f static faintc"><i class="${U.pat(U.notePat(n))}"></i>${n} · faint</span>`)}${bn.missed.map(n => html`<span class="chip f static missc"><i class="${U.pat(U.notePat(n))}"></i>${n} · missed</span>`)}</div><p>${bn.text}</p>` : ''}
-        <p class="muted small">Saved to your journal. A guide, not a verdict: your taste gets the last word.</p></div>`);
+        <div class="one"><span class="lbl">NEXT TIME</span><p>${text}</p>${reason ? html`<p class="onewhy">${reason}</p>` : ''}</div>
+        ${signal ? html`<p class="roastsig">${signal.line}</p>` : ''}
+        <button type="button" class="tbtn whybtn" data-a="why">Why?</button></div>`);
       setTitle('How it went');
       s.body.scrollTop = 0;
       s.renderFooter(html`<button class="btn" data-a="edit">Edit cup</button><button class="btn primary" data-close>Done</button>`);
@@ -295,7 +310,8 @@
       else if (t.dataset.a === 'save') {
         if (!d.rating) { toast('Give the cup a score first.'); return; }
         sync(); try { await A().saveBrew(d); } catch (err) { toast('Could not save. Storage may be full.'); return; } if (dr) dr.done(); await A().afterRate(d); SND().play('cup'); isNew = false; showDx();
-      } else if (t.dataset.a === 'edit') { setTitle('Edit cup'); s.renderFooter(footer()); draw(); dr = draftFor(d); }
+      } else if (t.dataset.a === 'why') { if (why) why(); }
+      else if (t.dataset.a === 'edit') { setTitle('Edit cup'); s.renderFooter(footer()); draw(); dr = draftFor(d); }
       else if (t.dataset.a === 'del') { if (dr) { dr.done(); dr = null; } await A().deleteBrewUndo(d.id); s.close(); }
     });
     s.el.addEventListener('keydown', e => {
